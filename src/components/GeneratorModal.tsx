@@ -594,7 +594,17 @@ export const GeneratorModal: React.FC<GeneratorModalProps> = ({
                   </div>
 
                   {/* Informational Guidance Box */}
-                  <div className="p-3.5 bg-[#F4F5F7] dark:bg-[#262626] rounded-xl border border-[#E5E7EB] dark:border-[#2E2E2E] space-y-2 text-xs">
+                  <div className="p-3.5 bg-[#F4F5F7] dark:bg-[#262626] rounded-xl border border-[#E5E7EB] dark:border-[#2E2E2E] space-y-2.5 text-xs">
+                    <label className="flex items-center gap-2 p-2 bg-white dark:bg-[#1E1E1E] rounded-lg border border-[#E5E7EB] dark:border-[#2E2E2E] text-[11px] font-semibold text-[#1F2937] dark:text-neutral-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={generateNextMonthPreview}
+                        onChange={e => setGenerateNextMonthPreview(e.target.checked)}
+                        className="w-4 h-4 accent-emerald-600 rounded-sm"
+                      />
+                      <span>Gerar também a prévia do próximo mês na matriz 5x2</span>
+                    </label>
+
                     <span className="font-bold text-[#1F2937] dark:text-white flex items-center gap-1.5">
                       <ShieldCheck className="w-4 h-4 text-[#166534] dark:text-emerald-400" />
                       Garantias Operacionais do Padrão Mestre 5x2 (CLT)
@@ -602,15 +612,15 @@ export const GeneratorModal: React.FC<GeneratorModalProps> = ({
                     <ul className="space-y-1.5 text-[11px] text-[#6B7280] dark:text-neutral-300">
                       <li className="flex items-start gap-1.5">
                         <span className="text-[#166534] font-bold">•</span>
-                        <span><strong>Conformidade Seco:</strong> Exatamente 5 TB e 2 folgas (FD ou FG) por semana comercial (Segunda a Domingo). Mínimo de 8 folgas mensais.</span>
+                        <span><strong>Mínimo de 8 Folgas/Mês:</strong> Exatamente 5 TB e 2 folgas (FD ou FG) por semana, garantindo ao menos 8 folgas em meses completos.</span>
                       </li>
                       <li className="flex items-start gap-1.5">
                         <span className="text-[#E1261C] font-bold">•</span>
-                        <span><strong>Trava Horizontal Absoluta:</strong> Limite máximo de 6 TB consecutivos na linha horizontal. Proibido trabalhar 7 dias seguidos.</span>
+                        <span><strong>Trava Horizontal Anti-7 Dias:</strong> Máximo de 6 TB consecutivos (apenas TB conta como trabalho; demais siglas zeram a sequência).</span>
                       </li>
                       <li className="flex items-start gap-1.5">
                         <span className="text-[#166534] font-bold">•</span>
-                        <span><strong>Cobertura Desalinhada por DDD:</strong> Os 3 grupos rodam assincronamente para que a força de trabalho nunca zere.</span>
+                        <span><strong>Cobertura Sáb/Dom/Semana:</strong> Domingos entre 4 e 7 atuantes, Sábados sempre superiores aos Domingos e até 7 folgas simultâneas Seg–Sex.</span>
                       </li>
                     </ul>
                   </div>

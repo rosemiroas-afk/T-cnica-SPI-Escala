@@ -12,7 +12,7 @@ import {
   DDDNumber
 } from './types';
 import { generateDateRange, MONTHS_PT, isSaturday, isSunday, parseDateKey, formatDateKey, getCurrentAndNextMonthWindow } from './utils/dateUtils';
-import { generateSchedule, enforce5x2CoverageRules } from './utils/scheduler';
+import { generateSchedule, enforce5x2CoverageRules, enforceMax6ConsecutiveTB } from './utils/scheduler';
 import { validateSchedule, checkCltConsecutiveWorkViolation, isOffShift, isWorkingShift } from './utils/validator';
 import { exportScheduleToExcel } from './utils/exportUtils';
 import { parseScheduleLongCsv, normalizeName } from './utils/csvScheduleParser';
@@ -2811,7 +2811,13 @@ export default function App() {
       };
       setPeriod(newPeriod);
 
-      const newSchedule = generateSchedule(visibleTechnicians, targetDates, visibleOffRequests, options);
+      const newSchedule = generateSchedule(
+        visibleTechnicians,
+        targetDates,
+        visibleOffRequests,
+        options,
+        visibleSchedules
+      );
 
       const mergedTeam: Record<string, TechnicianSchedule> = {};
       for (const tech of visibleTechnicians) {
@@ -2823,36 +2829,13 @@ export default function App() {
         };
       }
 
-      const generatedMonths = Array.from(new Set(targetDates.map(d => d.slice(0, 7))));
-      for (const mKey of generatedMonths) {
-        const monthDates = targetDates.filter(d => d.startsWith(mKey));
-        if (monthDates.length >= 20) {
-          for (const tech of visibleTechnicians) {
-            const techSched = mergedTeam[tech.id];
-            if (!techSched) continue;
-
-            let currentOffs = monthDates.filter(d => isOffShift(techSched.days[d]?.shift)).length;
-            if (currentOffs < 8) {
-              for (const d of monthDates) {
-                if (currentOffs >= 8) break;
-                if (isWorkingShift(techSched.days[d]?.shift)) {
-                  techSched.days[d] = {
-                    date: d,
-                    shift: 'FG',
-                    notes: 'Folga Geral 5x2 (Garantia Mínima 8 Folgas CLT)',
-                    manualOverride: false
-                  };
-                  currentOffs++;
-                }
-              }
-            }
-          }
-        }
-      }
-
       if (currentRegime === '5x2') {
         enforce5x2CoverageRules(mergedTeam, targetDates, visibleTechnicians);
       }
+
+      // Trava horizontal CLT em toda a janela contínua (evita 7 dias seguidos na virada de mês)
+      const fullWindowDates = Array.from(new Set([...dates, ...targetDates])).sort();
+      enforceMax6ConsecutiveTB(mergedTeam, fullWindowDates, visibleTechnicians);
 
       for (const tech of visibleTechnicians) {
         if (mergedTeam[tech.id]?.days) {
@@ -2880,7 +2863,7 @@ export default function App() {
         `Escala de ${MONTHS_PT[periodConfig.startMonth]} de ${periodConfig.startYear} (${currentRegime}) gerada e SALVA!`
       );
     },
-    [visibleTechnicians, visibleOffRequests, visibleSchedules, period, users, activeLeaderIds, saveSchedulesToCloud, showToast]
+    [visibleTechnicians, visibleOffRequests, visibleSchedules, dates, period, users, activeLeaderIds, saveSchedulesToCloud, showToast]
   );
 
   // Save visible team's schedules to cloud

@@ -282,7 +282,7 @@ export const RosterTable: React.FC<RosterTableProps> = ({
     if (item && item.badgeClass) {
       return item.badgeClass;
     }
-    return 'bg-white text-slate-800 border-slate-300 font-bold';
+    return 'bg-[#ffffff] text-[#000000] border border-[#cbd5e1] font-black';
   };
 
   return (
@@ -493,7 +493,7 @@ export const RosterTable: React.FC<RosterTableProps> = ({
                 <th
                   key={i}
                   colSpan={mg.dates.length}
-                  className="px-4 py-2 text-center border-r border-neutral-600 dark:border-[#2E2E2E] bg-[#1F2937] dark:bg-[#141414] text-white font-bold uppercase tracking-wider text-[11px]"
+                  className="px-4 py-2 text-center border-r border-indigo-200 dark:border-slate-700 bg-indigo-100 text-indigo-900 dark:bg-slate-800 dark:text-indigo-300 font-bold uppercase tracking-wider text-[11px]"
                 >
                   {mg.monthName} {mg.year} ({mg.dates.length} dias)
                 </th>
@@ -523,9 +523,9 @@ export const RosterTable: React.FC<RosterTableProps> = ({
                 const isSat = isSaturday(d);
                 const isSun = isSunday(d);
 
-                let headerBg = 'bg-white dark:bg-[#1E1E1E] text-[#1F2937] dark:text-neutral-200';
-                if (isSun) headerBg = 'bg-[#FEF3C7] dark:bg-amber-950/70 text-[#92400E] dark:text-amber-200 font-black';
-                else if (isSat) headerBg = 'bg-red-50 dark:bg-red-950/50 text-[#B81D15] dark:text-red-200 font-black';
+                let headerBg = 'bg-slate-50 text-slate-700 dark:bg-[#1E1E1E] dark:text-neutral-200';
+                if (isSun) headerBg = 'bg-yellow-100 text-yellow-950 font-black dark:bg-yellow-950/70 dark:text-yellow-200';
+                else if (isSat) headerBg = 'bg-rose-100 text-rose-950 font-black dark:bg-rose-950/70 dark:text-rose-200';
 
                 return (
                   <th
@@ -533,7 +533,7 @@ export const RosterTable: React.FC<RosterTableProps> = ({
                     className={`px-1 py-1 text-center min-w-[34px] w-[34px] border-r border-[#E5E7EB] dark:border-[#2E2E2E] text-[10px] uppercase tracking-tighter tabular-nums ${headerBg}`}
                     title={formatDisplayDate(d)}
                   >
-                    <div>{isSun ? 'Dom' : isSat ? 'Sáb' : ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'][dateObj.getDay() - 1]}</div>
+                    <div>{isSun ? 'DOM' : isSat ? 'SÁB' : ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'][dateObj.getDay() - 1]}</div>
                     <div className="font-extrabold text-[11px]">{dateObj.getDate()}</div>
                   </th>
                 );
@@ -541,20 +541,20 @@ export const RosterTable: React.FC<RosterTableProps> = ({
             </tr>
 
             {/* Third Header Row: ATUANTES DIA */}
-            <tr className="bg-[#DCFCE7] dark:bg-emerald-950/90 text-[10px] font-black text-[#166534] dark:text-emerald-100 border-b-2 border-[#86EFAC] dark:border-emerald-800 sticky top-[65px] z-30">
-              <th className="sticky left-0 z-40 bg-[#DCFCE7] dark:bg-emerald-950 px-3 py-1.5 min-w-[220px] w-[220px] border-r border-[#86EFAC] dark:border-emerald-800 uppercase tracking-wider">
+            <tr className="bg-emerald-100 text-emerald-950 font-black dark:bg-emerald-950 dark:text-emerald-100 text-[10px] border-b-2 border-emerald-300 dark:border-emerald-800 sticky top-[65px] z-30">
+              <th className="sticky left-0 z-40 bg-emerald-100 text-emerald-950 font-black dark:bg-emerald-950 dark:text-emerald-100 px-3 py-1.5 min-w-[220px] w-[220px] border-r border-emerald-300 dark:border-emerald-800 uppercase tracking-wider">
                 ATUANTES DIA
               </th>
-              <th className="sticky left-[220px] z-40 bg-[#DCFCE7] dark:bg-emerald-950 px-2 py-1.5 min-w-[110px] w-[110px] text-center border-r border-[#86EFAC] dark:border-emerald-800">
+              <th className="sticky left-[220px] z-40 bg-emerald-100 text-emerald-950 font-black dark:bg-emerald-950 dark:text-emerald-100 px-2 py-1.5 min-w-[110px] w-[110px] text-center border-r border-emerald-300 dark:border-emerald-800">
                 -
               </th>
-              <th className="sticky left-[330px] z-40 bg-[#DCFCE7] dark:bg-emerald-950 px-1 py-1.5 min-w-[65px] w-[65px] text-center border-r border-[#86EFAC] dark:border-emerald-800">
+              <th className="sticky left-[330px] z-40 bg-emerald-100 text-emerald-950 font-black dark:bg-emerald-950 dark:text-emerald-100 px-1 py-1.5 min-w-[65px] w-[65px] text-center border-r border-emerald-300 dark:border-emerald-800">
                 -
               </th>
-              <th className="sticky left-[395px] z-40 bg-[#DCFCE7] dark:bg-emerald-950 px-1 py-1.5 min-w-[65px] w-[65px] text-center border-r border-[#86EFAC] dark:border-emerald-800">
+              <th className="sticky left-[395px] z-40 bg-emerald-100 text-emerald-950 font-black dark:bg-emerald-950 dark:text-emerald-100 px-1 py-1.5 min-w-[65px] w-[65px] text-center border-r border-emerald-300 dark:border-emerald-800">
                 -
               </th>
-              <th className="sticky left-[460px] z-40 bg-[#DCFCE7] dark:bg-emerald-950 px-1 py-1.5 min-w-[70px] w-[70px] text-center border-r-2 border-[#86EFAC] dark:border-emerald-800 shadow-[4px_0_10px_-2px_rgba(0,0,0,0.12)] dark:shadow-[4px_0_10px_-2px_rgba(0,0,0,0.5)]">
+              <th className="sticky left-[460px] z-40 bg-emerald-100 text-emerald-950 font-black dark:bg-emerald-950 dark:text-emerald-100 px-1 py-1.5 min-w-[70px] w-[70px] text-center border-r-2 border-emerald-300 dark:border-emerald-800 shadow-[4px_0_10px_-2px_rgba(0,0,0,0.12)] dark:shadow-[4px_0_10px_-2px_rgba(0,0,0,0.5)]">
                 -
               </th>
 
@@ -568,7 +568,7 @@ export const RosterTable: React.FC<RosterTableProps> = ({
                 return (
                   <th
                     key={d}
-                    className="px-1 py-1 text-center border-r border-[#86EFAC] dark:border-emerald-800 font-extrabold text-[11px] text-[#166534] dark:text-emerald-200 bg-[#DCFCE7] dark:bg-emerald-950 tabular-nums"
+                    className="px-1 py-1 text-center border-r border-emerald-300 dark:border-emerald-800 font-black text-[11px] bg-emerald-100 text-emerald-950 dark:bg-emerald-950 dark:text-emerald-100 tabular-nums"
                     title={`${workingCount} colaboradores trabalhando`}
                   >
                     {workingCount}
@@ -706,21 +706,19 @@ export const RosterTable: React.FC<RosterTableProps> = ({
                       shift === '-'
                         ? 'bg-[#F4F5F7] dark:bg-[#262626] text-[#6B7280] dark:text-neutral-500 font-normal border border-[#E5E7EB] dark:border-[#2E2E2E]'
                         : isViolationThresholdDay
-                        ? 'bg-rose-200/95 text-rose-950 border-2 border-[#E1261C] font-black shadow-2xs dark:bg-rose-900/90 dark:text-white dark:border-rose-400'
+                        ? 'bg-rose-200 text-rose-950 border border-rose-400 ring-1 ring-rose-400/80 font-black dark:bg-rose-900/90 dark:text-white dark:border-rose-400'
                         : isViolationCell
-                        ? 'bg-rose-50 text-rose-800 border border-rose-400 font-bold dark:bg-rose-950/80 dark:text-rose-200 dark:border-rose-700'
+                        ? 'bg-rose-100 text-rose-900 border border-rose-300 font-black dark:bg-rose-950/80 dark:text-rose-200 dark:border-rose-700'
                         : isWorkedCell
-                        ? 'bg-[#FFFFFF] text-[#111827] border border-[#E5E7EB] font-normal dark:bg-[#1E1E1E] dark:text-neutral-100 dark:border-[#3A3A3A]'
+                        ? 'bg-[#ffffff] text-[#000000] border border-[#cbd5e1] font-black'
                         : getShiftBadgeStyle(shift);
                     const cellBg = isViolationCell
-                      ? 'bg-rose-100/90 dark:bg-rose-950/60'
-                      : isWorkedCell
-                      ? 'bg-[#FFFFFF] dark:bg-[#1E1E1E]'
+                      ? 'bg-rose-100/90 border-rose-200 dark:bg-rose-950/55 dark:border-rose-900/70'
                       : isSun
-                      ? 'bg-[#FEF3C7]/35 dark:bg-amber-950/15'
+                      ? 'bg-yellow-50/30 dark:bg-yellow-950/15 border-[#E5E7EB] dark:border-[#2E2E2E]'
                       : isSat
-                      ? 'bg-red-50/35 dark:bg-red-950/15'
-                      : '';
+                      ? 'bg-rose-50/20 dark:bg-rose-950/15 border-[#E5E7EB] dark:border-[#2E2E2E]'
+                      : 'border-[#E5E7EB] dark:border-[#2E2E2E]';
 
                     const violationTooltip = violationInfo
                       ? ` ⚠️ ALERTA CLT: ${violationInfo.streakLength} dias seguidos trabalhados (${violationInfo.dayIndexInStreak}º dia da sequência — máximo: 6 dias)`
@@ -730,7 +728,7 @@ export const RosterTable: React.FC<RosterTableProps> = ({
                       <td
                         key={dateKey}
                         onClick={readOnly ? undefined : () => handleCellClick(tech, dateKey, (shift === '-' ? 'TB' : shift) as ShiftType)}
-                        className={`p-0.5 text-center border-r border-[#E5E7EB] dark:border-[#2E2E2E] transition-all relative ${
+                        className={`p-0.5 text-center border-r transition-all relative ${
                           readOnly ? 'cursor-default' : 'cursor-pointer hover:ring-2 hover:ring-[#E1261C] hover:z-10'
                         } ${cellBg}`}
                         title={
@@ -823,16 +821,23 @@ export const RosterTable: React.FC<RosterTableProps> = ({
                   onClick={() => selectShiftForCell(item.type)}
                   style={{
                     backgroundColor: item.bgColor,
-                    color: item.textColor,
+                    color: '#000000',
                     borderColor: item.borderColor
                   }}
                   className="flex items-center gap-2 p-2 rounded-xl border text-left cursor-pointer hover:brightness-95 hover:scale-[1.02] transition-all shadow-2xs"
                 >
-                  <span className="w-8 h-6 flex items-center justify-center text-xs font-black rounded-sm bg-white border border-[#E5E7EB] shadow-2xs shrink-0 text-[#1F2937]">
+                  <span
+                    style={{
+                      backgroundColor: item.bgColor,
+                      borderColor: item.borderColor,
+                      color: '#000000'
+                    }}
+                    className="w-8 h-6 flex items-center justify-center text-xs font-black rounded-sm border shadow-2xs shrink-0"
+                  >
                     {item.shortLabel}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold truncate leading-tight" style={{ color: item.textColor }}>
+                    <div className="text-xs font-black truncate leading-tight text-[#000000]">
                       {item.label}
                     </div>
                   </div>
@@ -857,15 +862,21 @@ export const RosterTable: React.FC<RosterTableProps> = ({
       <div className="p-4 border-t border-[#E5E7EB] dark:border-[#2E2E2E] bg-[#F4F5F7]/80 dark:bg-[#1A1A1A] flex flex-col gap-3">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-md bg-[#DCFCE7] text-[#166534] border border-[#86EFAC] font-black text-xs uppercase tracking-wider shadow-2xs">
-              LEGENDA OFICIAL SPI
+            <span className="px-2.5 py-1 rounded-md bg-emerald-100 text-emerald-950 border border-emerald-300 font-black text-xs uppercase tracking-wider shadow-2xs">
+              LEGENDA OFICIAL SPI (13 SIGLAS)
             </span>
             <span className="text-xs font-semibold text-[#6B7280] dark:text-neutral-300">
               Disponível para seleção em todos os dias e colaboradores
             </span>
           </div>
-          <div className="text-[11px] font-bold text-[#92400E] dark:text-amber-300 bg-[#FEF3C7] dark:bg-amber-950/60 border border-amber-300 dark:border-amber-900/60 px-2.5 py-1 rounded-lg">
-            ⚠️ Regra: Todas as nomenclaturas interrompem a contagem de dias seguidos, exceto <strong>TB</strong> (Dia Trabalhado).
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="text-[11px] font-bold text-[#92400E] dark:text-amber-300 bg-[#FEF3C7] dark:bg-amber-950/60 border border-amber-300 dark:border-amber-900/60 px-2.5 py-1 rounded-lg">
+              ⚠️ Regra: Todas as nomenclaturas zeram a sequência, exceto <strong>TB</strong> (Trabalho).
+            </div>
+            <div className="text-[11px] font-bold text-rose-950 dark:text-rose-200 bg-rose-100/90 dark:bg-rose-950/55 border border-rose-200 dark:border-rose-900/70 px-2.5 py-1 rounded-lg flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-700 dark:text-rose-300 shrink-0" />
+              <span><strong>Alerta Vermelho Claro:</strong> 7 ou mais dias seguidos de <strong>TB</strong> (acima do limite CLT de 6 dias).</span>
+            </div>
           </div>
         </div>
 
@@ -881,12 +892,17 @@ export const RosterTable: React.FC<RosterTableProps> = ({
               className="flex items-center gap-2 p-2 rounded-lg border shadow-2xs transition-transform hover:scale-[1.01]"
             >
               <span
-                className="w-9 h-6 flex items-center justify-center font-black text-xs rounded-xs bg-white border border-[#E5E7EB] shadow-2xs shrink-0 text-[#1F2937]"
+                style={{
+                  backgroundColor: item.bgColor,
+                  borderColor: item.borderColor,
+                  color: '#000000'
+                }}
+                className="w-9 h-6 flex items-center justify-center font-black text-xs rounded-xs border shadow-2xs shrink-0"
               >
                 {item.shortLabel}
               </span>
               <div className="min-w-0 flex-1">
-                <div className="font-semibold text-xs truncate" style={{ color: item.textColor }}>
+                <div className="font-black text-xs truncate text-[#000000]">
                   {item.label}
                 </div>
               </div>

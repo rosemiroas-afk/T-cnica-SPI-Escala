@@ -9,47 +9,208 @@ import { extractWeekends, parseDateKey } from './dateUtils';
 import { MASTER_PATTERN_5X2, resolvePatternKey, getShiftFromMasterPattern } from './masterPattern5x2';
 import { isOffShift, isWorkingShift } from './validator';
 
+const PROTECTED_ABSENCE_SHIFTS = new Set<string>([
+  'FR', 'FE', 'LP', 'LIC', 'LI', 'A', 'AT', 'TR', 'FN', 'FM', 'FB', 'FP'
+]);
+
+function isPreservedAbsence(day?: { shift?: string; manualOverride?: boolean; isOffRequestFulfilled?: boolean }): boolean {
+  if (!day || !day.shift) return false;
+  if (PROTECTED_ABSENCE_SHIFTS.has(day.shift)) return true;
+  if ((day.manualOverride || day.isOffRequestFulfilled) && isOffShift(day.shift)) return true;
+  return false;
+}
+
 /**
- * Generate 6x1 schedule strictly matching the user's requirements:
- * 1. 60% Saturday / 40% Sunday off split per DDD region.
- * 2. 3-week rotation (3 weeks Pattern A, 3 weeks Pattern B).
- *    Pattern A: Work Sunday to Friday, Off Saturday.
- *    Pattern B: Work Monday to Saturday, Off Sunday.
- * 3. Guaranteed Double Weekend (FD: Sábado + Domingo) once per technician.
- * 4. Prevention of 7 consecutive work days with FC (Folga Compensada) between Mon-Thu.
+ * Garante o mínimo absoluto de 8 folgas por mês em meses completos (>= 20 dias).
+ * Localiza a maior sequência de TB e converte um dia de meio de semana
+ * (prioridade: Quarta 3, Quinta 4, Sexta 5, Terça 2) para FG.
  */
+export function ensureMinMonthlyOffs(
+  result: Record<string, TechnicianSchedule>,
+  dates: string[],
+  activeTechs: Technician[]
+): void {
+  const monthGroups: Record<string, string[]> = {};
+  for (const d of dates) {
+    const ym = d.substring(0, 7);
+    if (!monthGroups[ym]) monthGroups[ym] = [];
+    monthGroups[ym].push(d);
+  }
+
+  const midweekPriority = [3, 4, 5, 2]; // Quarta, Quinta, Sexta, Terça
+
+  for (const [, monthDates] of Object.entries(monthGroups)) {
+    if (monthDates.length < 20) continue;
+
+    for (const tech of activeTechs) {
+      const techSched = result[tech.id];
+      if (!techSched) continue;
+
+      let offCount = 0;
+      for (const d of monthDates) {
+        if (isOffShift(techSched.days[d]?.shift)) {
+          offCount++;
+        }
+      }
+
+      while (offCount < 8) {
+        let maxStreak = 0;
+        let currentStreak = 0;
+        let streakEndIdx = -1;
+
+        for (let i = 0; i < monthDates.length; i++) {
+          const d = monthDates[i];
+          const s = techSched.days[d]?.shift;
+          if (isWorkingShift(s)) {
+            currentStreak++;
+            if (currentStreak > maxStreak) {
+              maxStreak = currentStreak;
+              streakEndIdx = i;
+            }
+          } else {
+            currentStreak = 0;
+          }
+        }
+
+        if (maxStreak === 0 || streakEndIdx === -1) {
+          const anyTbDate = monthDates.find(d => isWorkingShift(techSched.days[d]?.shift));
+          if (anyTbDate) {
+            techSched.days[anyTbDate] = {
+              date: anyTbDate,
+              shift: 'FG',
+              notes: 'Folga Geral 5x2 (Garantia Mínima 8 Folgas CLT)'
+            };
+            offCount++;
+            continue;
+          }
+          break;
+        }
+
+        const streakStartIdx = Math.max(0, streakEndIdx - maxStreak + 1);
+        let chosenDate: string | null = null;
+
+        for (const targetDow of midweekPriority) {
+          for (let j = streakEndIdx; j >= streakStartIdx; j--) {
+            const checkD = monthDates[j];
+            if (parseDateKey(checkD).getDay() === targetDow && isWorkingShift(techSched.days[checkD]?.shift)) {
+              chosenDate = checkD;
+              break;
+            }
+          }
+          if (chosenDate) break;
+        }
+
+        if (!chosenDate) {
+          chosenDate = monthDates[streakEndIdx];
+        }
+
+        techSched.days[chosenDate] = {
+          date: chosenDate,
+          shift: 'FG',
+          notes: 'Folga Geral 5x2 (Garantia Mínima 8 Folgas CLT)'
+        };
+        offCount++;
+      }
+
+      let finalOffs = monthDates.filter(d => isOffShift(techSched.days[d]?.shift)).length;
+      if (finalOffs < 8) {
+        for (const d of monthDates) {
+          if (finalOffs >= 8) break;
+          if (isWorkingShift(techSched.days[d]?.shift)) {
+            techSched.days[d] = {
+              date: d,
+              shift: 'FG',
+              notes: 'Folga Geral 5x2 (Garantia Mínima 8 Folgas CLT)'
+            };
+            finalOffs++;
+          }
+        }
+      }
+    }
+  }
+}
+
 /**
- * Generate schedule supporting 6x1 or 5x2 regimes:
- * - 6x1: 6 days worked, 1 regular off day per week, guaranteed FD (Sat+Sun), max 6 consecutive work days.
- * - 5x2: 5 days worked, 2 off days per week (consecutive or distributed weekend pairs), max 5 consecutive work days.
+ * Trava horizontal absoluta anti-7 dias seguidos (CLT):
+ * Percorre todas as datas em ordem cronológica por colaborador mantendo consecutiveTB.
+ * Apenas TB (e alias legado T) conta como dia trabalhado; todas as demais siglas zeram o contador.
+ * Sempre que consecutiveTB >= 7, força o 7º dia para FG e zera o contador.
+ */
+export function enforceMax6ConsecutiveTB(
+  result: Record<string, TechnicianSchedule>,
+  dates: string[],
+  activeTechs: Technician[]
+): void {
+  const sortedDates = [...dates].sort();
+
+  for (const tech of activeTechs) {
+    const techSched = result[tech.id];
+    if (!techSched) continue;
+
+    let consecutiveTB = 0;
+    for (let i = 0; i < sortedDates.length; i++) {
+      const d = sortedDates[i];
+      const dayEntry = techSched.days[d];
+      const s = dayEntry?.shift;
+
+      if (s === 'TB' || s === 'T') {
+        consecutiveTB++;
+        if (consecutiveTB >= 7) {
+          techSched.days[d] = {
+            date: d,
+            shift: 'FG',
+            notes: 'Folga Geral (Prevenção Trava CLT 7 dias seguidos)',
+            manualOverride: false
+          };
+          consecutiveTB = 0;
+        }
+      } else {
+        consecutiveTB = 0;
+      }
+    }
+  }
+}
+
+/**
+ * Generate schedule supporting 5x2 (SPI 1/3, 2/3, 3/3) and 6x1 regimes:
+ * - 5x2: 3-week cyclic pattern anchored at 2026-11-30, DDD 1/3 split, preserves leaves/requests, CLT locks.
+ * - 6x1: Half-team split per DDD, 3-week Sat/Sun rotation, guaranteed FD, FC anti-7-days.
  */
 export function generateSchedule(
   technicians: Technician[],
   dates: string[],
   offRequests: OffRequest[] = [],
-  options: GeneratorOptions
+  options: GeneratorOptions,
+  existingSchedules: Record<string, TechnicianSchedule> = {}
 ): Record<string, TechnicianSchedule> {
-  const activeTechs = technicians.filter(t => t.active);
+  const activeTechs = technicians.filter(t => t.active !== false);
   const result: Record<string, TechnicianSchedule> = {};
-  const weekends = extractWeekends(dates);
+  const sortedDates = [...dates].sort();
+  const weekends = extractWeekends(sortedDates);
   const is5x2 = options.regime === '5x2';
 
-  // 1. Initialize EVERY day as 'TB' (Dia Trabalhado).
+  // 1. Initialize EVERY day as 'TB' (preserving existing leaves/approved absences).
   for (const tech of activeTechs) {
+    const prevDays = existingSchedules[tech.id]?.days || {};
     result[tech.id] = {
       technicianId: tech.id,
       days: {}
     };
-    for (const d of dates) {
-      result[tech.id].days[d] = {
-        date: d,
-        shift: 'TB',
-        manualOverride: false
-      };
+    for (const d of sortedDates) {
+      const prevDay = prevDays[d];
+      if (isPreservedAbsence(prevDay)) {
+        result[tech.id].days[d] = { ...prevDay, date: d };
+      } else {
+        result[tech.id].days[d] = {
+          date: d,
+          shift: 'TB',
+          manualOverride: false
+        };
+      }
     }
   }
 
-  if (weekends.length === 0) return result;
+  if (sortedDates.length === 0) return result;
 
   // Group technicians by DDD
   const dddGroups: Record<number, Technician[]> = {};
@@ -58,13 +219,12 @@ export function generateSchedule(
     dddGroups[tech.ddd].push(tech);
   }
 
-  // 2. Determine Subgroups for each DDD (Metade da equipe por DDD: 4 e 3, 2 e 1, 2 e 2)
+  // 2. Determine Subgroups for each DDD (6x1 half split)
   const techGroups: Record<string, number> = {}; // techId -> 1 or 2
   for (const dddStr of Object.keys(dddGroups)) {
     const techs = dddGroups[Number(dddStr)];
-    // Metade da equipe por DDD: se tem 7 fica 4 e 3; se 3 fica 2 e 1; se 4 fica 2 e 2; se 6 fica 3 e 3
     const group1Count = Math.ceil(techs.length / 2);
-    
+
     for (let i = 0; i < techs.length; i++) {
       techGroups[techs[i].id] = i < group1Count ? 1 : 2;
     }
@@ -72,17 +232,8 @@ export function generateSchedule(
 
   if (is5x2) {
     // =========================================================================
-    // REGIME 5x2 PERPÉTUO CLT: PADRÃO EXATO DE 2 MESES CORRIDOS (REFERÊNCIA DE MESTRE)
-    // Sequência rigorosa fornecida para Colaborador 1/3, 2/3 e 3/3 por DDD
-    // - TB: Dia de Trabalho
-    // - FD: Folga Duplada (2 dias seguidos de descanso)
-    // - FG: Folga Geral Individual (1 dia isolado de descanso)
+    // REGIME 5x2 SPI: DIVISÃO 1/3, 2/3 E 3/3 POR REGIÃO/DDD
     // =========================================================================
-
-    // [REGRA 1: DIVISÃO DINÂMICA POR PORCENTAGEM E DDD]
-    // Lê a base de dados agrupada por DDD e divide matematicamente em 3 grupos equivalentes:
-    // - Grupo 1/3, Grupo 2/3, Grupo 3/3 (~33.3% da equipe de cada DDD).
-    // Resto da divisão por 3 distribuído priorizando Grupo 1/3 e depois Grupo 2/3.
     const grupo1Techs: Technician[] = [];
     const grupo2Techs: Technician[] = [];
     const grupo3Techs: Technician[] = [];
@@ -103,13 +254,16 @@ export function generateSchedule(
 
     const grupo1Ids = new Set(grupo1Techs.map(t => t.id));
     const grupo2Ids = new Set(grupo2Techs.map(t => t.id));
-    const grupo3Ids = new Set(grupo3Techs.map(t => t.id));
 
-    // Mapeamento rigoroso dos dias com a Planilha Oficial (Colaborador 1/3, 2/3 e 3/3)
-    for (const d of dates) {
+    for (const d of sortedDates) {
       for (const tech of activeTechs) {
         const techSched = result[tech.id];
         if (!techSched || !techSched.days[d]) continue;
+
+        // Preservar ausências já lançadas (férias, licenças, atestados, folgas manuais/aprovadas)
+        if (isPreservedAbsence(techSched.days[d])) {
+          continue;
+        }
 
         let groupKey: 'grupo1' | 'grupo2' | 'grupo3';
         let groupLabel = '';
@@ -140,143 +294,10 @@ export function generateSchedule(
         };
       }
     }
-
-    // =========================================================================
-    // GARANTIA OPERACIONAL CLT: MÍNIMO ABSOLUTO DE 8 FOLGAS POR MÊS NO 5x2
-    // =========================================================================
-    // Agrupa todas as datas geradas por mês de calendário (YYYY-MM)
-    const monthGroups: Record<string, string[]> = {};
-    for (const d of dates) {
-      const ym = d.substring(0, 7);
-      if (!monthGroups[ym]) monthGroups[ym] = [];
-      monthGroups[ym].push(d);
-    }
-
-    for (const [, monthDates] of Object.entries(monthGroups)) {
-      // Se for um mês completo com pelo menos 20 dias no período
-      if (monthDates.length >= 20) {
-        for (const tech of activeTechs) {
-          const techSched = result[tech.id];
-          if (!techSched) continue;
-
-          // Conta folgas existentes no mês
-          let offCount = 0;
-          for (const d of monthDates) {
-            const shift = techSched.days[d]?.shift;
-            if (isOffShift(shift)) {
-              offCount++;
-            }
-          }
-
-          // Se tiver menos de 8 folgas no mês, adiciona folgas complementares
-          // nos dias com a maior sequência de TB consecutivos, preservando o modelo 5x2
-          while (offCount < 8) {
-            let maxStreak = 0;
-            let currentStreak = 0;
-            let streakEndIdx = -1;
-
-            for (let i = 0; i < monthDates.length; i++) {
-              const d = monthDates[i];
-              const s = techSched.days[d]?.shift;
-              if (isWorkingShift(s)) {
-                currentStreak++;
-                if (currentStreak > maxStreak) {
-                  maxStreak = currentStreak;
-                  streakEndIdx = i;
-                }
-              } else {
-                currentStreak = 0;
-              }
-            }
-
-            if (maxStreak === 0 || streakEndIdx === -1) {
-              // Fallback imediato: pega o primeiro dia trabalhado disponível no mês
-              const anyTbDate = monthDates.find(d => isWorkingShift(techSched.days[d]?.shift));
-              if (anyTbDate) {
-                techSched.days[anyTbDate] = {
-                  date: anyTbDate,
-                  shift: 'FG',
-                  notes: 'Folga Geral 5x2 (Garantia Mínima 8 Folgas CLT)'
-                };
-                offCount++;
-                continue;
-              }
-              break;
-            }
-
-            // Escolhe o melhor dia da sequência para conceder folga (priorizando Quarta, Quinta, Terça ou Sexta)
-            let chosenDate = monthDates[streakEndIdx];
-            for (let j = streakEndIdx; j > streakEndIdx - maxStreak && j >= 0; j--) {
-              const checkD = monthDates[j];
-              const dow = parseDateKey(checkD).getDay();
-              if (dow === 3 || dow === 4 || dow === 5 || dow === 2) {
-                chosenDate = checkD;
-                break;
-              }
-            }
-
-            techSched.days[chosenDate] = {
-              date: chosenDate,
-              shift: 'FG',
-              notes: 'Folga Geral 5x2 (Garantia Mínima 8 Folgas CLT)'
-            };
-            offCount++;
-          }
-
-          // Garantia final de fechamento: assegura que offCount seja >= 8
-          let finalOffs = monthDates.filter(d => isOffShift(techSched.days[d]?.shift)).length;
-          if (finalOffs < 8) {
-            for (const d of monthDates) {
-              if (finalOffs >= 8) break;
-              if (isWorkingShift(techSched.days[d]?.shift)) {
-                techSched.days[d] = {
-                  date: d,
-                  shift: 'FG',
-                  notes: 'Folga Geral 5x2 (Garantia Mínima 8 Folgas CLT)'
-                };
-                finalOffs++;
-              }
-            }
-          }
-        }
-      }
-    }
-
-    // Trava horizontal absoluta 5x2: Limite máximo de TB consecutivos é 6 (proibido 7 dias seguidos)
-    for (const tech of activeTechs) {
-      const techSched = result[tech.id];
-      if (!techSched) continue;
-
-      let consecutiveTB = 0;
-      for (let i = 0; i < dates.length; i++) {
-        const d = dates[i];
-        const s = techSched.days[d]?.shift;
-        if (s === 'TB' || s === 'T') {
-          consecutiveTB++;
-          if (consecutiveTB >= 7) {
-            techSched.days[d] = {
-              date: d,
-              shift: 'FG',
-              notes: 'Folga Geral (Prevenção Trava CLT 7 dias seguidos)'
-            };
-            consecutiveTB = 0;
-          }
-        } else {
-          consecutiveTB = 0;
-        }
-      }
-    }
-
-    // APLICAÇÃO RÍGIDA DAS REGRAS DE COBERTURA 5x2:
-    // 1. Meio de semana diluído (mínimo 12 atuantes por dia).
-    // 2. Domingo com mínimo 4 e máximo 7 atuantes.
-    // 3. Sábado com carga superior ao Domingo.
-    enforce5x2CoverageRules(result, dates, activeTechs);
   } else {
     // ==========================================
     // REGIME 6x1 LOGIC: 6 Dias Trabalhados / 1 Folga Semanal
     // ==========================================
-    // 3. Assign Baseline Weekend Offs based on 3-week rotation
     for (const tech of activeTechs) {
       const techSched = result[tech.id];
       const group = techGroups[tech.id];
@@ -287,19 +308,24 @@ export function generateSchedule(
         const isPatternA = (block % 2 === 0) ? (group === 1) : (group === 2);
 
         if (isPatternA) {
-          // Pattern A: Off Saturday, Work Sunday
-          techSched.days[wk.saturday] = { date: wk.saturday, shift: 'FG', notes: 'Folga Regular (Sábado)' };
-          techSched.days[wk.sunday] = { date: wk.sunday, shift: 'TB' };
+          if (!isPreservedAbsence(techSched.days[wk.saturday])) {
+            techSched.days[wk.saturday] = { date: wk.saturday, shift: 'FG', notes: 'Folga Regular (Sábado)' };
+          }
+          if (!isPreservedAbsence(techSched.days[wk.sunday])) {
+            techSched.days[wk.sunday] = { date: wk.sunday, shift: 'TB' };
+          }
         } else {
-          // Pattern B: Work Saturday, Off Sunday
-          techSched.days[wk.saturday] = { date: wk.saturday, shift: 'TB' };
-          techSched.days[wk.sunday] = { date: wk.sunday, shift: 'FG', notes: 'Folga Regular (Domingo)' };
+          if (!isPreservedAbsence(techSched.days[wk.saturday])) {
+            techSched.days[wk.saturday] = { date: wk.saturday, shift: 'TB' };
+          }
+          if (!isPreservedAbsence(techSched.days[wk.sunday])) {
+            techSched.days[wk.sunday] = { date: wk.sunday, shift: 'FG', notes: 'Folga Regular (Domingo)' };
+          }
         }
       }
     }
 
-    // 4. Assign ONE Guaranteed Double Weekend (FD) per Technician
-    if (options.ensureDoubleWeekend) {
+    if (options.ensureDoubleWeekend && weekends.length > 0) {
       let globalWkOffset = 0;
       for (const tech of activeTechs) {
         const techSched = result[tech.id];
@@ -308,22 +334,26 @@ export function generateSchedule(
 
         const wk = weekends[targetWkIdx];
         if (wk) {
-          techSched.days[wk.saturday] = { date: wk.saturday, shift: 'FD', notes: 'Fim de Semana Duplado' };
-          techSched.days[wk.sunday] = { date: wk.sunday, shift: 'FD', notes: 'Fim de Semana Duplado' };
+          if (!isPreservedAbsence(techSched.days[wk.saturday])) {
+            techSched.days[wk.saturday] = { date: wk.saturday, shift: 'FD', notes: 'Fim de Semana Duplado' };
+          }
+          if (!isPreservedAbsence(techSched.days[wk.sunday])) {
+            techSched.days[wk.sunday] = { date: wk.sunday, shift: 'FD', notes: 'Fim de Semana Duplado' };
+          }
         }
       }
     }
 
-    // 5. Detection and Prevention of 7 Consecutive Days (FC)
+    // Prevenção de 7 dias seguidos no 6x1 com FC entre Segunda e Quinta
     for (const tech of activeTechs) {
       const techSched = result[tech.id];
       let consecutiveWork = 0;
-      
-      for (let i = 0; i < dates.length; i++) {
-        const d = dates[i];
+
+      for (let i = 0; i < sortedDates.length; i++) {
+        const d = sortedDates[i];
         const shift = techSched.days[d].shift;
-        
-        if (shift === 'TB') {
+
+        if (shift === 'TB' || shift === 'T') {
           consecutiveWork++;
         } else {
           consecutiveWork = 0;
@@ -332,30 +362,29 @@ export function generateSchedule(
         if (consecutiveWork >= 7) {
           let placedFC = false;
           for (let j = i; j >= Math.max(0, i - 6); j--) {
-            const checkDate = dates[j];
+            const checkDate = sortedDates[j];
             const dow = parseDateKey(checkDate).getDay();
-            // dow 1=Mon, 2=Tue, 3=Wed, 4=Thu
-            if (dow >= 1 && dow <= 4 && techSched.days[checkDate].shift === 'TB') {
-              techSched.days[checkDate] = { 
-                date: checkDate, 
-                shift: 'FC', 
-                notes: 'Folga Compensada (Prevenção 7 dias)' 
+            if (dow >= 1 && dow <= 4 && (techSched.days[checkDate].shift === 'TB' || techSched.days[checkDate].shift === 'T')) {
+              techSched.days[checkDate] = {
+                date: checkDate,
+                shift: 'FC',
+                notes: 'Folga Compensada (Prevenção 7 dias)'
               };
               placedFC = true;
               consecutiveWork = i - j;
               break;
             }
           }
-          
+
           if (!placedFC) {
-            for (let j = i + 1; j < dates.length; j++) {
-              const checkDate = dates[j];
+            for (let j = i + 1; j < sortedDates.length; j++) {
+              const checkDate = sortedDates[j];
               const dow = parseDateKey(checkDate).getDay();
-              if (dow >= 1 && dow <= 4) {
-                techSched.days[checkDate] = { 
-                  date: checkDate, 
-                  shift: 'FC', 
-                  notes: 'Folga Compensada (Prevenção 7 dias)' 
+              if (dow >= 1 && dow <= 4 && !isPreservedAbsence(techSched.days[checkDate])) {
+                techSched.days[checkDate] = {
+                  date: checkDate,
+                  shift: 'FC',
+                  notes: 'Folga Compensada (Prevenção 7 dias)'
                 };
                 break;
               }
@@ -366,7 +395,7 @@ export function generateSchedule(
     }
   }
 
-  // 6. Process APPROVED Off Requests (both 'aprovado' and 'atendido')
+  // Process APPROVED Off Requests (aprovado / atendido)
   if (options.prioritizeOffRequests && offRequests.length > 0) {
     for (const req of offRequests) {
       if (req.status !== 'atendido' && req.status !== 'aprovado') continue;
@@ -374,15 +403,16 @@ export function generateSchedule(
       const techSched = result[req.technicianId];
       if (!techSched || !techSched.days[req.date]) continue;
 
+      if (PROTECTED_ABSENCE_SHIFTS.has(techSched.days[req.date].shift)) {
+        continue;
+      }
+
       const reqDate = req.date;
       const dObj = parseDateKey(reqDate);
       const dow = dObj.getDay();
 
-      // Convert the requested day to off:
-      // If it's a weekday, FC (compensatória)
-      // If weekend, FG (regular)
       const shiftType: ShiftType = (dow === 0 || dow === 6) ? 'FG' : 'FC';
-      
+
       techSched.days[reqDate] = {
         date: reqDate,
         shift: shiftType,
@@ -392,30 +422,43 @@ export function generateSchedule(
     }
   }
 
+  if (is5x2) {
+    // Travas CLT obrigatórias pós-padrão e pós-pedidos
+    ensureMinMonthlyOffs(result, sortedDates, activeTechs);
+    enforceMax6ConsecutiveTB(result, sortedDates, activeTechs);
+
+    // Cobertura operacional Sáb/Dom/Semana + reexecução final de mínimo 8 folgas e trava 7 dias
+    enforce5x2CoverageRules(result, sortedDates, activeTechs);
+  } else {
+    enforceMax6ConsecutiveTB(result, sortedDates, activeTechs);
+  }
+
   return result;
 }
 
 /**
  * REGRAS RIGOROSAS DE COBERTURA OPERACIONAL DA ESCALA 5x2:
- * 1. Domingos: No MÍNIMO 4 e no MÁXIMO 7 colaboradores trabalhando aos domingos.
- * 2. Sábados: Carga de colaboradores no Sábado DEVE ser superior à do Domingo (mínimo 10 a 13 atuantes).
- * 3. Meio de Semana: FGs diluídos de Segunda a Sexta sem acúmulo de folgas (mínimo 12 atuantes por dia).
+ * 1. Domingos: Mínimo 4 e Máximo 7 colaboradores trabalhando (TB).
+ * 2. Sábados: Carga de trabalho no Sábado (TB) DEVE ser superior à do Domingo.
+ * 3. Meio de Semana (Seg–Sex): Máximo 7 folgas simultâneas por dia.
+ * 4. Ao final: garante mínimo de 8 folgas/mês e trava horizontal anti-7 dias seguidos.
  */
 export function enforce5x2CoverageRules(
   result: Record<string, TechnicianSchedule>,
   dates: string[],
   activeTechs: Technician[]
 ): void {
+  const sortedDates = [...dates].sort();
   const daysByDate = new Map<string, Date>();
-  for (const d of dates) {
+  for (const d of sortedDates) {
     daysByDate.set(d, parseDateKey(d));
   }
 
   // 1. Regra dos Domingos: Mínimo 4 e Máximo 7 colaboradores trabalhando
-  const sundayDates = dates.filter(d => daysByDate.get(d)?.getDay() === 0);
+  const sundayDates = sortedDates.filter(d => daysByDate.get(d)?.getDay() === 0);
   for (const sunDate of sundayDates) {
     const workingTechs = activeTechs.filter(t => isWorkingShift(result[t.id]?.days[sunDate]?.shift));
-    let count = workingTechs.length;
+    const count = workingTechs.length;
 
     if (count > 7) {
       let excess = count - 7;
@@ -440,8 +483,8 @@ export function enforce5x2CoverageRules(
         if (needed <= 0) break;
         const techSched = result[tech.id];
         if (!techSched || !techSched.days[sunDate]) continue;
-        const s = techSched.days[sunDate].shift;
-        if (s === 'FG' || s === 'FD') {
+        const day = techSched.days[sunDate];
+        if ((day.shift === 'FG' || day.shift === 'FD') && !day.isOffRequestFulfilled && !day.manualOverride) {
           techSched.days[sunDate] = {
             date: sunDate,
             shift: 'TB',
@@ -454,9 +497,9 @@ export function enforce5x2CoverageRules(
   }
 
   // 2. Regra dos Sábados: Carga de trabalho no sábado superior à do domingo
-  for (let i = 0; i < dates.length - 1; i++) {
-    const satDate = dates[i];
-    const sunDate = dates[i + 1];
+  for (let i = 0; i < sortedDates.length - 1; i++) {
+    const satDate = sortedDates[i];
+    const sunDate = sortedDates[i + 1];
     if (daysByDate.get(satDate)?.getDay() === 6 && daysByDate.get(sunDate)?.getDay() === 0) {
       const satWorking = activeTechs.filter(t => isWorkingShift(result[t.id]?.days[satDate]?.shift)).length;
       const sunWorking = activeTechs.filter(t => isWorkingShift(result[t.id]?.days[sunDate]?.shift)).length;
@@ -468,7 +511,8 @@ export function enforce5x2CoverageRules(
           if (needed <= 0) break;
           const techSched = result[tech.id];
           if (!techSched || !techSched.days[satDate]) continue;
-          if (techSched.days[satDate].shift === 'FG' || techSched.days[satDate].shift === 'FD') {
+          const day = techSched.days[satDate];
+          if ((day.shift === 'FG' || day.shift === 'FD') && !day.isOffRequestFulfilled && !day.manualOverride) {
             techSched.days[satDate] = {
               date: satDate,
               shift: 'TB',
@@ -481,8 +525,8 @@ export function enforce5x2CoverageRules(
     }
   }
 
-  // 3. Diluição Meio de Semana (Segunda a Sexta): NENHUM dia de semana pode ter mais de 7 folgas simultâneas
-  const weekdayDates = dates.filter(d => {
+  // 3. Diluição Meio de Semana (Segunda a Sexta): máximo 7 folgas simultâneas
+  const weekdayDates = sortedDates.filter(d => {
     const dow = daysByDate.get(d)?.getDay();
     return dow !== undefined && dow >= 1 && dow <= 5;
   });
@@ -495,7 +539,8 @@ export function enforce5x2CoverageRules(
         if (excess <= 0) break;
         const techSched = result[tech.id];
         if (!techSched || !techSched.days[wDate]) continue;
-        if (techSched.days[wDate].shift === 'FG') {
+        const day = techSched.days[wDate];
+        if (day.shift === 'FG' && !day.isOffRequestFulfilled && !day.manualOverride) {
           techSched.days[wDate] = {
             date: wDate,
             shift: 'TB',
@@ -506,5 +551,10 @@ export function enforce5x2CoverageRules(
       }
     }
   }
+
+  // 4. Reexecução obrigatória ao final da cobertura: mínimo 8 folgas/mês e trava anti-7 dias seguidos
+  ensureMinMonthlyOffs(result, sortedDates, activeTechs);
+  enforceMax6ConsecutiveTB(result, sortedDates, activeTechs);
 }
+
 
