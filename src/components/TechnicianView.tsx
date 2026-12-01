@@ -6,7 +6,7 @@ import { generateIndividualWhatsAppMessage } from '../utils/exportUtils';
 import { getDddInfo } from '../data/defaultTechnicians';
 import { AtestadoViewerModal } from './AtestadoViewerModal';
 import { normalizeBancoHorasRecord, formatHM, hmToMin, isCollaboratorNameMatch } from '../utils/csvBancoHorasParser';
-import { supabase } from '../supabase';
+import { supabase, SUPABASE_TABLES } from '../supabase';
 import {
   User,
   Calendar,
@@ -165,7 +165,7 @@ export const TechnicianView: React.FC<TechnicianViewProps> = ({
 
     try {
       const { data, error } = await supabase
-        .from('escalas')
+        .from(SUPABASE_TABLES.escalas)
         .select('*')
         .eq('id_usuario', targetUserId)
         .order('updated_at', { ascending: false });
@@ -193,7 +193,7 @@ export const TechnicianView: React.FC<TechnicianViewProps> = ({
   const buscarBancoHoras = useCallback(async () => {
     try {
       const { data, error } = await supabase
-        .from('banco_horas')
+        .from(SUPABASE_TABLES.banco_horas)
         .select('*');
 
       if (data && Array.isArray(data) && !error) {
@@ -222,7 +222,7 @@ export const TechnicianView: React.FC<TechnicianViewProps> = ({
     buscarDadosDaEscala();
     buscarBancoHoras();
 
-    const channelName = `mudancas-escala-${targetUserId}-${Math.random().toString(36).substring(2, 7)}`;
+    const channelName = `mudancas-escala-regional-spi-${targetUserId}-${Math.random().toString(36).substring(2, 7)}`;
     const channel = supabase
       .channel(channelName)
       .on(
@@ -230,7 +230,7 @@ export const TechnicianView: React.FC<TechnicianViewProps> = ({
         {
           event: '*',
           schema: 'public',
-          table: 'escalas',
+          table: SUPABASE_TABLES.escalas,
           filter: `id_usuario=eq.${targetUserId}`
         },
         () => {
@@ -242,7 +242,7 @@ export const TechnicianView: React.FC<TechnicianViewProps> = ({
         {
           event: '*',
           schema: 'public',
-          table: 'banco_horas'
+          table: SUPABASE_TABLES.banco_horas
         },
         () => {
           buscarBancoHoras();

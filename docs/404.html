@@ -2,17 +2,29 @@
 <html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Escala Técnico Remoto São Paulo Interior</title>
-    <meta name="description" content="Sistema de gestão e distribuição de escalas 6x1 para técnicos remotos de São Paulo Interior (DDDs 13, 14, 15 e 19)." />
-    <meta property="og:title" content="Escala Técnico Remoto São Paulo Interior" />
-    <meta property="og:description" content="Sistema de gestão e distribuição de escalas 6x1 para técnicos remotos de São Paulo Interior (DDDs 13, 14, 15 e 19)." />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Escala Técnica Regional SPI</title>
+    <meta name="description" content="Sistema corporativo de gestão e distribuição de escalas operacionais SPI (DDDs 13, 14, 15 e 19)." />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <meta name="theme-color" content="#E1261C" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Escala Técnica Regional SPI" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="icon" type="image/png" href="./pwa-192x192.png" />
+    <meta property="og:title" content="Escala Técnica Regional SPI" />
+    <meta property="og:description" content="Sistema corporativo de gestão e distribuição de escalas operacionais SPI (DDDs 13, 14, 15 e 19)." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📅</text></svg>">
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <script type="module" crossorigin src="./assets/app.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/main.css">
-  </head>
+  <link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
   <body>
     <div id="root"></div>
     <script>
@@ -22,6 +34,17 @@
           setTimeout(function() {
             var rootEl = document.getElementById('root');
             if (rootEl && !rootEl.hasChildNodes()) {
+              var cssLink = document.createElement('link');
+              cssLink.rel = 'stylesheet';
+              cssLink.href = './assets/main.css';
+              cssLink.onerror = function() {
+                var cssFallback = document.createElement('link');
+                cssFallback.rel = 'stylesheet';
+                cssFallback.href = './main.css';
+                document.head.appendChild(cssFallback);
+              };
+              document.head.appendChild(cssLink);
+
               var s = document.createElement('script');
               s.type = 'module';
               s.crossOrigin = 'anonymous';

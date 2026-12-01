@@ -50,23 +50,23 @@ import {
   normalizeHierarchyText
 } from './data/defaultLeaders';
 import { Check, X, ArrowLeft, Shield, Eye, Users } from 'lucide-react';
-import { supabase } from './supabase';
+import { supabase, SUPABASE_TABLES } from './supabase';
 
-const STORAGE_KEY_TECHS = 'escalamaster_techs_v5';
-const STORAGE_KEY_PERIOD = 'escalamaster_period_v3';
-const STORAGE_KEY_SCHEDULE = 'escalamaster_schedule_v7';
-const STORAGE_KEY_LEADER_TEAM_PREFIX = 'escalamaster_leader_team_v1_';
-const STORAGE_KEY_LEADER_SCHEDULE_PREFIX = 'escalamaster_leader_schedule_v1_';
-const STORAGE_KEY_REQUESTS = 'escalamaster_requests_v3';
-const STORAGE_KEY_USERS = 'escalamaster_users_v4';
-const STORAGE_KEY_AUTH_USER = 'escalamaster_auth_user_v4';
-const STORAGE_KEY_DELETED_LEADERS = 'escalamaster_deleted_leaders_v1';
-const STORAGE_KEY_THEME = 'escalamaster_theme_v2';
-const STORAGE_KEY_ATESTADOS = 'escalamaster_atestados_v2';
-const STORAGE_KEY_BANCO_HORAS_PREFIX = 'escalamaster_banco_horas_v2_';
-const STORAGE_KEY_CLEAN_LEADERS_V1 = 'escalamaster_clean_leaders_v1';
+const STORAGE_KEY_TECHS = 'REGIONAL_SPI_techs_v5';
+const STORAGE_KEY_PERIOD = 'REGIONAL_SPI_period_v3';
+const STORAGE_KEY_SCHEDULE = 'REGIONAL_SPI_schedule_v7';
+const STORAGE_KEY_LEADER_TEAM_PREFIX = 'REGIONAL_SPI_leader_team_v1_';
+const STORAGE_KEY_LEADER_SCHEDULE_PREFIX = 'REGIONAL_SPI_leader_schedule_v1_';
+const STORAGE_KEY_REQUESTS = 'REGIONAL_SPI_requests_v3';
+const STORAGE_KEY_USERS = 'REGIONAL_SPI_users_v4';
+const STORAGE_KEY_AUTH_USER = 'REGIONAL_SPI_auth_user_v4';
+const STORAGE_KEY_DELETED_LEADERS = 'REGIONAL_SPI_deleted_leaders_v1';
+const STORAGE_KEY_THEME = 'REGIONAL_SPI_theme_v2';
+const STORAGE_KEY_ATESTADOS = 'REGIONAL_SPI_atestados_v2';
+const STORAGE_KEY_BANCO_HORAS_PREFIX = 'REGIONAL_SPI_banco_horas_v2_';
+const STORAGE_KEY_CLEAN_LEADERS_V1 = 'REGIONAL_SPI_clean_leaders_v1';
 
-const ATESTADOS_IDB_NAME = 'escalamaster_files_db';
+const ATESTADOS_IDB_NAME = 'REGIONAL_SPI_files_db';
 const ATESTADOS_IDB_STORE = 'atestados';
 
 function openAtestadosDb(): Promise<IDBDatabase> {
@@ -222,7 +222,7 @@ function extractLeaderIdFromTechId(techId: string): string | undefined {
   return parts.length >= 3 ? parts[1] : undefined;
 }
 
-const SESSION_PIN_GUARD_KEY = 'escalamaster_pin_guard_v1';
+const SESSION_PIN_GUARD_KEY = 'REGIONAL_SPI_pin_guard_v1';
 const PIN_GUARD_TTL_MS = 120_000;
 
 function readSessionPinGuard(): Map<string, { pin: string; updatedAt: number }> {
@@ -1084,7 +1084,7 @@ export default function App() {
   const fetchBancoHoras = useCallback(async () => {
     if (visibleTechnicians.length === 0) return;
     try {
-      const { data: bhData, error: bhError } = await supabase.from('banco_horas').select('*');
+      const { data: bhData, error: bhError } = await supabase.from(SUPABASE_TABLES.banco_horas).select('*');
       if (bhData && Array.isArray(bhData) && !bhError) {
         const normalized = bhData.map(normalizeBancoHorasRecord);
         const scoped = normalized.filter(r => {
@@ -1129,7 +1129,7 @@ export default function App() {
         fetchBancoHorasRef.current();
 
         // A. Fetch Off Requests & Atestados from solicitacoes_folga
-        const { data: folgas, error: folgasError } = await supabase.from('solicitacoes_folga').select('*');
+        const { data: folgas, error: folgasError } = await supabase.from(SUPABASE_TABLES.solicitacoes_folga).select('*');
         if (folgas && Array.isArray(folgas) && !folgasError) {
           const normalRequests: OffRequest[] = [];
           const cloudAtestados: Atestado[] = [];
@@ -1186,7 +1186,7 @@ export default function App() {
         }
 
         // B. Fetch Users from usuarios (preserve Master Admin, Pre-registered Leaders & scoped Technicians; NO hardcoded collaborators!)
-        const { data: usersData, error: usersError } = await supabase.from('usuarios').select('*');
+        const { data: usersData, error: usersError } = await supabase.from(SUPABASE_TABLES.usuarios).select('*');
         const recoveredRemoteTechs: Technician[] = [];
 
         if (usersData && Array.isArray(usersData) && !usersError) {
@@ -1194,7 +1194,7 @@ export default function App() {
 
           const adminRow = usersData.find((r: any) => r?.id === 'admin');
           if (!adminRow || adminRow.nome !== ADMIN_USER.name || String(adminRow.pin) !== ADMIN_USER.pin) {
-            supabase.from('usuarios').upsert({
+            supabase.from(SUPABASE_TABLES.usuarios).upsert({
               id: 'admin',
               nome: ADMIN_USER.name,
               role: 'admin',
@@ -1216,8 +1216,8 @@ export default function App() {
               .map((r: any) => String(r?.id || ''))
               .filter(id => id && isLegacyRowId(id));
             if (legacyRowsToDelete.length > 0) {
-              supabase.from('usuarios').delete().in('id', legacyRowsToDelete).then();
-              supabase.from('escalas').delete().in('id_usuario', legacyRowsToDelete).then();
+              supabase.from(SUPABASE_TABLES.usuarios).delete().in('id', legacyRowsToDelete).then();
+              supabase.from(SUPABASE_TABLES.escalas).delete().in('id_usuario', legacyRowsToDelete).then();
             }
           }
 
@@ -1324,7 +1324,7 @@ export default function App() {
 
         // C. Fetch Schedule Shifts from escalas (only >= 2026-11)
         const { data: escalasData, error: escalasError } = await supabase
-          .from('escalas')
+          .from(SUPABASE_TABLES.escalas)
           .select('*')
           .order('updated_at', { ascending: false });
 
@@ -1394,8 +1394,8 @@ export default function App() {
     };
     fetchData();
 
-    const channel = supabase.channel('realtime_sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'solicitacoes_folga' }, payload => {
+    const channel = supabase.channel('realtime_sync_regional_spi')
+      .on('postgres_changes', { event: '*', schema: 'public', table: SUPABASE_TABLES.solicitacoes_folga }, payload => {
         const row: any = payload.new;
         const oldRow: any = payload.old;
 
@@ -1467,7 +1467,7 @@ export default function App() {
           fetchData();
         }
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'escalas' }, payload => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: SUPABASE_TABLES.escalas }, payload => {
         if (isSavingCloudRef.current) return;
         const newRecord: any = payload.new;
         if (newRecord) {
@@ -1499,7 +1499,7 @@ export default function App() {
           }
         }
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'usuarios' }, payload => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: SUPABASE_TABLES.usuarios }, payload => {
         if (payload.new) {
           const row: any = payload.new;
           if (row.id === 'admin') return;
@@ -1525,7 +1525,7 @@ export default function App() {
           );
         }
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'banco_horas' }, () => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: SUPABASE_TABLES.banco_horas }, () => {
         fetchBancoHorasRef.current();
       })
       .subscribe();
@@ -1673,7 +1673,7 @@ export default function App() {
     });
 
     supabase
-      .from('usuarios')
+      .from(SUPABASE_TABLES.usuarios)
       .upsert({
         id: userId,
         nome: targetUser?.name || 'Usuário',
@@ -1685,7 +1685,7 @@ export default function App() {
         if (error) {
           console.error('Failed to upsert PIN in Supabase, falling back to update:', error);
           supabase
-            .from('usuarios')
+            .from(SUPABASE_TABLES.usuarios)
             .update({ pin: newPin, primeiro_acesso: false })
             .eq('id', userId)
             .then(({ error: updErr }) => {
@@ -1764,7 +1764,7 @@ export default function App() {
       setUsers(prev => [...prev, newLeader]);
 
       supabase
-        .from('usuarios')
+        .from(SUPABASE_TABLES.usuarios)
         .upsert({
           id: newLeader.id,
           nome: newLeader.name,
@@ -1861,7 +1861,7 @@ export default function App() {
       setUsers(prev => [...prev, newLeader]);
 
       supabase
-        .from('usuarios')
+        .from(SUPABASE_TABLES.usuarios)
         .upsert({
           id: newLeader.id,
           nome: newLeader.name,
@@ -1965,7 +1965,7 @@ export default function App() {
       );
 
       supabase
-        .from('usuarios')
+        .from(SUPABASE_TABLES.usuarios)
         .update({ nome: name.trim() })
         .eq('id', leaderId)
         .then(({ error }) => {
@@ -2000,7 +2000,7 @@ export default function App() {
       );
 
       supabase
-        .from('usuarios')
+        .from(SUPABASE_TABLES.usuarios)
         .update({ pin: newInitialPin, primeiro_acesso: true })
         .eq('id', leaderId)
         .then(({ error }) => {
@@ -2048,10 +2048,10 @@ export default function App() {
         console.warn(e);
       }
 
-      supabase.from('usuarios').delete().eq('id', leaderId).then();
+      supabase.from(SUPABASE_TABLES.usuarios).delete().eq('id', leaderId).then();
       if (teamIds.length > 0) {
-        supabase.from('usuarios').delete().in('id', teamIds).then();
-        supabase.from('escalas').delete().in('id_usuario', teamIds).then();
+        supabase.from(SUPABASE_TABLES.usuarios).delete().in('id', teamIds).then();
+        supabase.from(SUPABASE_TABLES.escalas).delete().in('id_usuario', teamIds).then();
       }
 
       showToast('Líder e equipe vinculada removidos.');
@@ -2191,7 +2191,7 @@ export default function App() {
 
       const supabaseUserUpserts = [...techUserRows, ...autoLeaderRows];
       if (supabaseUserUpserts.length > 0) {
-        supabase.from('usuarios').upsert(supabaseUserUpserts).then(({ error }) => {
+        supabase.from(SUPABASE_TABLES.usuarios).upsert(supabaseUserUpserts).then(({ error }) => {
           if (error) console.warn('Erro ao sincronizar equipe CSV com Supabase:', error);
         });
       }
@@ -2248,7 +2248,7 @@ export default function App() {
       );
 
       supabase
-        .from('usuarios')
+        .from(SUPABASE_TABLES.usuarios)
         .update({ pin: '1234', primeiro_acesso: true })
         .eq('id', targetUserId)
         .then(({ error }) => {
@@ -2288,10 +2288,10 @@ export default function App() {
       (async () => {
         try {
           const tech = allTechnicians.find(t => t.id === techId);
-          const sel = await supabase.from('escalas').select('id').match({ id_usuario: techId, data: date });
+          const sel = await supabase.from(SUPABASE_TABLES.escalas).select('id').match({ id_usuario: techId, data: date });
           if (sel.data && sel.data.length > 0) {
             await supabase
-              .from('escalas')
+              .from(SUPABASE_TABLES.escalas)
               .update({
                 legenda_dia: shift,
                 tipo_escala: period.regime || '6x1',
@@ -2300,7 +2300,7 @@ export default function App() {
               })
               .eq('id', sel.data[0].id);
           } else {
-            await supabase.from('escalas').insert([
+            await supabase.from(SUPABASE_TABLES.escalas).insert([
               {
                 id_usuario: techId,
                 data: date,
@@ -2349,7 +2349,7 @@ export default function App() {
       };
 
       supabase
-        .from('solicitacoes_folga')
+        .from(SUPABASE_TABLES.solicitacoes_folga)
         .insert([payload])
         .then(({ error }) => {
           if (error) console.error('Erro ao cadastrar folga:', error);
@@ -2413,7 +2413,7 @@ export default function App() {
         }
 
         supabase
-          .from('solicitacoes_folga')
+          .from(SUPABASE_TABLES.solicitacoes_folga)
           .update({ status: 'aprovado' })
           .eq('id', id)
           .then(({ error }) => {
@@ -2447,7 +2447,7 @@ export default function App() {
         const motivoText = req ? `${req.reasonCategory} (${req.notes.join(' | ')})` : 'Recusado';
 
         supabase
-          .from('solicitacoes_folga')
+          .from(SUPABASE_TABLES.solicitacoes_folga)
           .update({
             status: 'reprovado',
             motivo: motivoText
@@ -2476,7 +2476,7 @@ export default function App() {
   const handleDeleteRequest = useCallback((id: string) => {
     setOffRequests(prev => {
       const updated: OffRequest[] = prev.filter(r => r.id !== id);
-      supabase.from('solicitacoes_folga').delete().eq('id', id).then();
+      supabase.from(SUPABASE_TABLES.solicitacoes_folga).delete().eq('id', id).then();
       return updated;
     });
   }, []);
@@ -2524,7 +2524,7 @@ export default function App() {
 
     try {
       const { data, error } = await supabase
-        .from('solicitacoes_folga')
+        .from(SUPABASE_TABLES.solicitacoes_folga)
         .insert([
           {
             id_usuario: newAtestado.technicianId,
@@ -2551,7 +2551,7 @@ export default function App() {
   const handleDeleteAtestado = useCallback(async (id: string) => {
     setAtestados(prev => prev.filter(a => a.id !== id));
     try {
-      await supabase.from('solicitacoes_folga').delete().eq('id', id);
+      await supabase.from(SUPABASE_TABLES.solicitacoes_folga).delete().eq('id', id);
     } catch (e) {
       console.warn('Supabase atestados delete info:', e);
     }
@@ -2571,7 +2571,7 @@ export default function App() {
         return next;
       });
       try {
-        await supabase.from('escalas').delete().in('id_usuario', teamIds);
+        await supabase.from(SUPABASE_TABLES.escalas).delete().in('id_usuario', teamIds);
       } catch (err) {
         console.warn('Erro ao limpar escalas no Supabase:', err);
       }
@@ -2740,7 +2740,7 @@ export default function App() {
 
           if (minDate && maxDate && teamIds.length > 0) {
             await supabase
-              .from('escalas')
+              .from(SUPABASE_TABLES.escalas)
               .delete()
               .in('id_usuario', teamIds)
               .gte('data', minDate)
@@ -2749,7 +2749,7 @@ export default function App() {
 
           for (let i = 0; i < rows.length; i += 100) {
             const chunk = rows.slice(i, i + 100);
-            const { error } = await supabase.from('escalas').insert(chunk);
+            const { error } = await supabase.from(SUPABASE_TABLES.escalas).insert(chunk);
             if (error) console.error('Error inserting chunk into escalas:', error);
           }
         }
@@ -2765,7 +2765,7 @@ export default function App() {
               primeiro_acesso: u.primeiro_acesso ?? u.isFirstLogin ?? false
             }));
           if (userRows.length > 0) {
-            await supabase.from('usuarios').upsert(userRows);
+            await supabase.from(SUPABASE_TABLES.usuarios).upsert(userRows);
           }
         }
       } catch (err) {
@@ -2906,8 +2906,8 @@ export default function App() {
         setOffRequests(prev => prev.filter(r => !removedSet.has(r.technicianId)));
         setAtestados(prev => prev.filter(a => !removedSet.has(a.technicianId)));
 
-        supabase.from('usuarios').delete().in('id', idsToRemove).then();
-        supabase.from('escalas').delete().in('id_usuario', idsToRemove).then();
+        supabase.from(SUPABASE_TABLES.usuarios).delete().in('id', idsToRemove).then();
+        supabase.from(SUPABASE_TABLES.escalas).delete().in('id_usuario', idsToRemove).then();
       };
 
       if (singleEditableLeaderId) {

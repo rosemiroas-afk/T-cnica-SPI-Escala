@@ -14,16 +14,16 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
         manifest: {
-          id: '/',
-          name: 'Escala Técnico Remoto - SPI',
-          short_name: 'Escala SPI',
-          description: 'Sistema de escala inteligente para técnicos do interior de SP.',
-          theme_color: '#4f46e5',
+          id: 'regional-spi-pwa',
+          name: 'Escala Técnica Regional SPI',
+          short_name: 'Regional SPI',
+          description: 'Sistema corporativo de gestão e distribuição de escalas operacionais SPI (DDDs 13, 14, 15 e 19).',
+          theme_color: '#E1261C',
           background_color: '#ffffff',
           display: 'standalone',
           orientation: 'portrait',
           start_url: '.',
-          scope: '/',
+          scope: './',
           icons: [
             {
               src: 'pwa-192x192.png',
@@ -46,6 +46,7 @@ export default defineConfig(() => {
           ]
         },
         workbox: {
+          cacheId: 'regional-spi',
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           skipWaiting: true,
           clientsClaim: true,

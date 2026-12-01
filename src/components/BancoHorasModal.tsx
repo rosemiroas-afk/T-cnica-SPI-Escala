@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { X, Upload, FileSpreadsheet, Check, AlertCircle, Download, Database } from 'lucide-react';
 import { BancoHorasRecord, Technician } from '../types';
 import { parseBancoHorasCsv, parseBancoHorasFile, hmToMin, formatHM, saldoToMinutes, minutesToSaldo, isCollaboratorNameMatch } from '../utils/csvBancoHorasParser';
-import { supabase } from '../supabase';
+import { supabase, SUPABASE_TABLES } from '../supabase';
 
 interface BancoHorasModalProps {
   isOpen: boolean;
@@ -29,7 +29,7 @@ export const BancoHorasModal: React.FC<BancoHorasModalProps> = ({
 
   if (!isOpen) return null;
 
-  const storageKey = leaderId ? `escalamaster_banco_horas_v2_${leaderId}` : 'escalamaster_banco_horas_v2';
+  const storageKey = leaderId ? `REGIONAL_SPI_banco_horas_v2_${leaderId}` : 'REGIONAL_SPI_banco_horas_v2';
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFile = e.target.files?.[0];
@@ -143,7 +143,7 @@ export const BancoHorasModal: React.FC<BancoHorasModalProps> = ({
             }
           });
           groupedByLeader.forEach((recs, lid) => {
-            localStorage.setItem(`escalamaster_banco_horas_v2_${lid}`, JSON.stringify(recs));
+            localStorage.setItem(`REGIONAL_SPI_banco_horas_v2_${lid}`, JSON.stringify(recs));
           });
         }
       } catch (lsErr) {
@@ -188,7 +188,7 @@ export const BancoHorasModal: React.FC<BancoHorasModalProps> = ({
 
         if (teamMatriculas.length > 0) {
           try {
-            await supabase.from('banco_horas').delete().in('matricula', teamMatriculas);
+            await supabase.from(SUPABASE_TABLES.banco_horas).delete().in('matricula', teamMatriculas);
           } catch (delErr) {
             console.warn('Aviso ao limpar registros anteriores da equipe no Supabase:', delErr);
           }
@@ -196,7 +196,7 @@ export const BancoHorasModal: React.FC<BancoHorasModalProps> = ({
 
         for (let i = 0; i < dadosMapeados.length; i += 100) {
           const chunk = dadosMapeados.slice(i, i + 100);
-          const { error: insErr } = await supabase.from('banco_horas').insert(chunk);
+          const { error: insErr } = await supabase.from(SUPABASE_TABLES.banco_horas).insert(chunk);
           if (insErr) {
             console.error('Erro ao salvar chunk no Supabase:', insErr);
             if (insErr.code === '42501' || insErr.message?.includes('row-level security') || insErr.message?.includes('violates')) {
@@ -220,9 +220,9 @@ export const BancoHorasModal: React.FC<BancoHorasModalProps> = ({
         alert(
           '✅ Dados sincronizados com sucesso no seu Painel!\n\n' +
           '⚠️ Aviso do Supabase Cloud:\n' +
-          'A tabela "banco_horas" está com Row-Level Security (RLS) bloqueando inserções pela chave pública anônima (Erro 42501).\n\n' +
+          'A tabela "banco_horas_regional_spi" está com Row-Level Security (RLS) bloqueando inserções pela chave pública anônima (Erro 42501).\n\n' +
           'Para que o Supabase aceite a gravação permanente na nuvem, rode este comando no SQL Editor do seu Supabase:\n\n' +
-          'ALTER TABLE banco_horas DISABLE ROW LEVEL SECURITY;'
+          'ALTER TABLE banco_horas_regional_spi DISABLE ROW LEVEL SECURITY;'
         );
       } else {
         alert('Dados sincronizados com sucesso no Painel!');

@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { BancoHorasRecord, AppUser, Technician } from '../types';
 import { hmToMin, formatHM, normalizeBancoHorasRecord, isCollaboratorNameMatch } from '../utils/csvBancoHorasParser';
-import { supabase } from '../supabase';
+import { supabase, SUPABASE_TABLES } from '../supabase';
 import {
   Clock,
   AlertTriangle,
@@ -65,8 +65,8 @@ export const BancoHorasView: React.FC<BancoHorasViewProps> = ({
   }, [leaderId, leaderIds]);
 
   const storageKey = effectiveLeaderIds.length === 1
-    ? `escalamaster_banco_horas_v2_${effectiveLeaderIds[0]}`
-    : 'escalamaster_banco_horas_v2';
+    ? `REGIONAL_SPI_banco_horas_v2_${effectiveLeaderIds[0]}`
+    : 'REGIONAL_SPI_banco_horas_v2';
 
   const filterToTeam = useCallback((list: BancoHorasRecord[]): BancoHorasRecord[] => {
     if (!technicians || technicians.length === 0) return [];
@@ -84,7 +84,7 @@ export const BancoHorasView: React.FC<BancoHorasViewProps> = ({
   const readMergedLocalStorage = useCallback((): BancoHorasRecord[] => {
     const merged: BancoHorasRecord[] = [];
     const keys = effectiveLeaderIds.length > 0
-      ? effectiveLeaderIds.map(id => `escalamaster_banco_horas_v2_${id}`)
+      ? effectiveLeaderIds.map(id => `REGIONAL_SPI_banco_horas_v2_${id}`)
       : [storageKey];
     for (const k of keys) {
       try {
@@ -117,7 +117,7 @@ export const BancoHorasView: React.FC<BancoHorasViewProps> = ({
     setIsLoadingCloud(true);
     try {
       const { data, error } = await supabase
-        .from('banco_horas')
+        .from(SUPABASE_TABLES.banco_horas)
         .select('*');
 
       if (data && Array.isArray(data) && !error && data.length > 0) {
@@ -162,7 +162,7 @@ export const BancoHorasView: React.FC<BancoHorasViewProps> = ({
     };
     window.addEventListener('banco-horas-updated', handleCustomUpdate);
 
-    const channelName = `realtime-banco-horas-${Math.random().toString(36).substring(2, 8)}`;
+    const channelName = `realtime-banco-horas-regional-spi-${Math.random().toString(36).substring(2, 8)}`;
     const channel = supabase
       .channel(channelName)
       .on(
@@ -170,7 +170,7 @@ export const BancoHorasView: React.FC<BancoHorasViewProps> = ({
         {
           event: '*',
           schema: 'public',
-          table: 'banco_horas'
+          table: SUPABASE_TABLES.banco_horas
         },
         () => {
           // Atualiza instantaneamente a tela com os dados mais recentes do Supabase
