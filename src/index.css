@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background-color: #F4F5F7;
+    color: #1F2937;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .dark body {
+    background-color: #121212;
+    color: #F3F4F6;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}

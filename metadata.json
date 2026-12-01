@@ -1,0 +1,8 @@
+{
+  "name": "Remix Escala Téc Remoto SPI",
+  "description": "Automatize escalas 6x1 com gestão de folgas, rodízio de finais de semana e inversões de turno equilibradas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

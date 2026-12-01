@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Escala Técnica Regional SPI</title>
+    <meta name="description" content="Sistema corporativo de gestão e distribuição de escalas operacionais SPI (DDDs 13, 14, 15 e 19)." />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <meta name="theme-color" content="#E1261C" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Escala Técnica Regional SPI" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="icon" type="image/png" href="./pwa-192x192.png" />
+    <meta property="og:title" content="Escala Técnica Regional SPI" />
+    <meta property="og:description" content="Sistema corporativo de gestão e distribuição de escalas operacionais SPI (DDDs 13, 14, 15 e 19)." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./assets/main.css">
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+    <script>
+      // Fallback para GitHub Pages caso o servidor estático sirva diretamente o root sem processar Vite/TSX:
+      if (window.location.hostname.endsWith('github.io') || window.location.protocol === 'file:') {
+        window.addEventListener('DOMContentLoaded', function() {
+          setTimeout(function() {
+            var rootEl = document.getElementById('root');
+            if (rootEl && !rootEl.hasChildNodes()) {
+              var s = document.createElement('script');
+              s.type = 'module';
+              s.crossOrigin = 'anonymous';
+              s.src = './assets/app.js';
+              s.onerror = function() {
+                var s2 = document.createElement('script');
+                s2.type = 'module';
+                s2.crossOrigin = 'anonymous';
+                s2.src = './app.js';
+                document.body.appendChild(s2);
+              };
+              document.body.appendChild(s);
+            }
+          }, 150);
+        });
+      }
+    </script>
+  </body>
+</html>
