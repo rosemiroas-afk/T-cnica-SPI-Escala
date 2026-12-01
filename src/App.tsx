@@ -2829,13 +2829,14 @@ export default function App() {
         };
       }
 
+      const activeVisibleTechs = visibleTechnicians.filter(t => t.active !== false);
       if (currentRegime === '5x2') {
-        enforce5x2CoverageRules(mergedTeam, targetDates, visibleTechnicians);
+        enforce5x2CoverageRules(mergedTeam, targetDates, activeVisibleTechs);
       }
 
       // Trava horizontal CLT em toda a janela contínua (evita 7 dias seguidos na virada de mês)
       const fullWindowDates = Array.from(new Set([...dates, ...targetDates])).sort();
-      enforceMax6ConsecutiveTB(mergedTeam, fullWindowDates, visibleTechnicians);
+      enforceMax6ConsecutiveTB(mergedTeam, fullWindowDates, activeVisibleTechs);
 
       for (const tech of visibleTechnicians) {
         if (mergedTeam[tech.id]?.days) {
