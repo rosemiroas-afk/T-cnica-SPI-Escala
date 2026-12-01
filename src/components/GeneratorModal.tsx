@@ -482,7 +482,7 @@ export const GeneratorModal: React.FC<GeneratorModalProps> = ({
                     onChange={e => setBalanceDDD(e.target.checked)}
                     className="w-4 h-4 accent-[#E1261C] rounded-sm border-[#E5E7EB] focus:ring-[#E1261C]"
                   />
-                  <span>Distribuir por Região (Metade da Equipe por DDD: 4/3, 2/2, 2/1)</span>
+                  <span>Distribuir por Região (Ordenar por DDD e intercalar 1/3, 2/3 e 3/3)</span>
                 </label>
               </div>
             </div>
@@ -620,7 +620,7 @@ export const GeneratorModal: React.FC<GeneratorModalProps> = ({
                       </li>
                       <li className="flex items-start gap-1.5">
                         <span className="text-[#166534] font-bold">•</span>
-                        <span><strong>Cobertura Sáb/Dom/Semana:</strong> Domingos entre 4 e 7 atuantes, Sábados sempre superiores aos Domingos e até 7 folgas simultâneas Seg–Sex.</span>
+                        <span><strong>Cobertura Proporcional (~2/3 por dia):</strong> Cerca de 66% da equipe filtrada atua em todos os dias (incluindo Sábados e Domingos), sem travas fixas que quebrem equipes pequenas.</span>
                       </li>
                     </ul>
                   </div>

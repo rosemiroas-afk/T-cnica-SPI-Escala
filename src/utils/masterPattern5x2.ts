@@ -23,47 +23,59 @@ export interface MasterGroupPattern {
  * - FG: Folga Geral Individual (1 dia isolado de descanso)
  */
 
-// Padrões Cíclicos Semanais (Segunda a Domingo)
-// - Semana A: FDS Livre (Folga Sábado e Domingo) -> FD em Sáb e Dom
-// - Semana B: Meio de Semana 1 -> FG em Terça e Quinta
-// - Semana C: Meio de Semana 2 -> FG em Quarta e Domingo
-const CYCLE_WEEKS: Record<'semanaA' | 'semanaB' | 'semanaC', ShiftType[]> = {
-  semanaA: ['TB', 'TB', 'TB', 'TB', 'TB', 'FD', 'FD'],
-  semanaB: ['TB', 'FG', 'TB', 'FG', 'TB', 'TB', 'TB'],
-  semanaC: ['TB', 'TB', 'FG', 'TB', 'TB', 'TB', 'FG']
+// Padrões Semanais Oficiais 5x2 (Segunda = 0 ... Domingo = 6)
+// - fds: Folga Sábado e Domingo (FD)
+// - terQui: Folga Terça e Quinta (FG)
+// - quaSex: Folga Quarta e Sexta (FG)
+const CYCLE_WEEKS: Record<'fds' | 'terQui' | 'quaSex', ShiftType[]> = {
+  fds: ['TB', 'TB', 'TB', 'TB', 'TB', 'FD', 'FD'],
+  terQui: ['TB', 'FG', 'TB', 'FG', 'TB', 'TB', 'TB'],
+  quaSex: ['TB', 'TB', 'FG', 'TB', 'FG', 'TB', 'TB']
 };
 
 /**
  * Retorna o turno (TB, FD, FG) para um dia específico e para a fração do colaborador (1/3, 2/3, 3/3).
- * Projeção perpétua de 3 semanas cíclicas (Monday-to-Sunday block) ancorada em 30/11/2026.
- * Garante:
- * 1. FGs diluídos ao longo da semana (Terça, Quarta, Quinta).
- * 2. Domingos com no mínimo 4 e no máximo 7 colaboradores trabalhando (entre 6 e 7).
- * 3. Sábados com maior número de colaboradores do que os Domingos (entre 12 e 13).
+ * Rodízio Quinzenal Oficial 5x2:
+ * - Mês base (slot 0):
+ *   • Grupo 1 (1/3): Ciclo 1 (Sem 1-2) = Sáb/Dom (FD); Ciclo 2 (Sem 3-4+) = Ter/Qui (FG)
+ *   • Grupo 2 (2/3): Ciclo 1 (Sem 1-2) = Ter/Qui (FG); Ciclo 2 (Sem 3-4+) = Sáb/Dom (FD)
+ *   • Grupo 3 (3/3): Ciclo 1 (Sem 1-2) = Qua/Sex (FG); Ciclo 2 (Sem 3-4+) = Qua/Sex (FG)
+ * - Meses seguintes (slots 1 e 2): Grupo 3 rotaciona para FDS no mês seguinte, mantendo sempre 2/3 (~66%) atuando por dia.
  */
 export function getShiftFromMasterPattern(
   dateStr: string,
   groupKey: 'grupo1' | 'grupo2' | 'grupo3'
 ): ShiftType {
   const dt = parseDateKey(dateStr);
-  const anchor = new Date(2026, 10, 30, 12, 0, 0); // 30 Nov 2026 (Segunda-feira)
-  const diffDays = Math.round((dt.getTime() - anchor.getTime()) / (1000 * 60 * 60 * 24));
-  
-  // Semana (Seg-Dom) relativa à âncora
-  const weekIndex = Math.floor(diffDays / 7);
+  const year = dt.getFullYear();
+  const month = dt.getMonth();
+  const dayOfMonth = dt.getDate();
+
+  // Semana do mês alinhada por Segunda-feira (0,1 = Ciclo 1; 2+ = Ciclo 2)
+  const firstDowMon = (new Date(year, month, 1).getDay() + 6) % 7;
+  const weekOfMonth = Math.floor((dayOfMonth + firstDowMon - 1) / 7);
+  const cycleIndex: 0 | 1 = weekOfMonth < 2 ? 0 : 1;
+
   // Dia da semana de 0 (Segunda) a 6 (Domingo)
   const dayOfWeek = (dt.getDay() + 6) % 7;
 
-  const groupOffset = groupKey === 'grupo1' ? 0 : groupKey === 'grupo2' ? 1 : 2;
-  const cycleWeekNumber = (((weekIndex + groupOffset) % 3) + 3) % 3;
+  // Rotação mensal para que o Grupo 3 assuma FDS no mês seguinte (ancorado em Dez/2026)
+  const monthSlot = (((year * 12 + month) - (2026 * 12 + 11)) % 3 + 3) % 3;
 
-  const weekPattern = cycleWeekNumber === 0
-    ? CYCLE_WEEKS.semanaA
-    : cycleWeekNumber === 1
-    ? CYCLE_WEEKS.semanaB
-    : CYCLE_WEEKS.semanaC;
+  // Papel efetivo no mês atual: 0 = FDS->Ter/Qui, 1 = Ter/Qui->FDS, 2 = Qua/Sex->Qua/Sex
+  const groupIdx = groupKey === 'grupo1' ? 0 : groupKey === 'grupo2' ? 1 : 2;
+  const effectiveRole = (groupIdx + monthSlot) % 3;
 
-  return weekPattern[dayOfWeek] || 'TB';
+  let patternKey: 'fds' | 'terQui' | 'quaSex';
+  if (effectiveRole === 0) {
+    patternKey = cycleIndex === 0 ? 'fds' : 'terQui';
+  } else if (effectiveRole === 1) {
+    patternKey = cycleIndex === 0 ? 'terQui' : 'fds';
+  } else {
+    patternKey = 'quaSex';
+  }
+
+  return CYCLE_WEEKS[patternKey][dayOfWeek] || 'TB';
 }
 
 // Mapa pré-calculado com o rodízio 3-semanal perfeito para 30/11/2026 a 07/02/2027
