@@ -22,7 +22,6 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="./assets/main.css">
   </head>
   <body>
     <div id="root"></div>
@@ -34,6 +33,17 @@
           setTimeout(function() {
             var rootEl = document.getElementById('root');
             if (rootEl && !rootEl.hasChildNodes()) {
+              var cssLink = document.createElement('link');
+              cssLink.rel = 'stylesheet';
+              cssLink.href = './assets/main.css';
+              cssLink.onerror = function() {
+                var cssFallback = document.createElement('link');
+                cssFallback.rel = 'stylesheet';
+                cssFallback.href = './main.css';
+                document.head.appendChild(cssFallback);
+              };
+              document.head.appendChild(cssLink);
+
               var s = document.createElement('script');
               s.type = 'module';
               s.crossOrigin = 'anonymous';

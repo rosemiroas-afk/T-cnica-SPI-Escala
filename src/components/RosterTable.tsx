@@ -428,6 +428,17 @@ export const RosterTable: React.FC<RosterTableProps> = ({
                 <span>Escala da Planilha</span>
               </button>
 
+              {onOpenGenerator && (
+                <button
+                  onClick={onOpenGenerator}
+                  className="px-3 py-1.5 bg-[#E1261C] hover:bg-[#B81D15] text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  title="Gerar escala automática (5x2 ou 6x1)"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-white" />
+                  <span>Gerar Escala</span>
+                </button>
+              )}
+
               {onClearSchedule && (
                 <button
                   onClick={onClearSchedule}

@@ -16,7 +16,7 @@ const PROTECTED_ABSENCE_SHIFTS = new Set<string>([
 function isPreservedAbsence(day?: { shift?: string; manualOverride?: boolean; isOffRequestFulfilled?: boolean }): boolean {
   if (!day || !day.shift) return false;
   if (PROTECTED_ABSENCE_SHIFTS.has(day.shift)) return true;
-  if ((day.manualOverride || day.isOffRequestFulfilled) && isOffShift(day.shift)) return true;
+  if (day.isOffRequestFulfilled && isOffShift(day.shift)) return true;
   return false;
 }
 
@@ -80,8 +80,15 @@ export function ensureMinMonthlyOffs(
           }
         }
 
+        const isProtectedDay = (d: string) => {
+          const s = techSched.days[d]?.shift;
+          return s === 'FD' || (s ? PROTECTED_ABSENCE_SHIFTS.has(s) : false);
+        };
+
         if (maxStreak === 0 || streakEndIdx === -1) {
-          const anyTbDate = monthDates.find(d => isWorkingShift(techSched.days[d]?.shift));
+          const anyTbDate =
+            monthDates.find(d => isWorkingShift(techSched.days[d]?.shift) && !isProtectedDay(d) && countOtherOffs(d, tech.id) === 0) ||
+            monthDates.find(d => isWorkingShift(techSched.days[d]?.shift) && !isProtectedDay(d));
           if (anyTbDate) {
             techSched.days[anyTbDate] = {
               date: anyTbDate,
@@ -104,6 +111,7 @@ export function ensureMinMonthlyOffs(
             if (
               parseDateKey(checkD).getDay() === targetDow &&
               isWorkingShift(techSched.days[checkD]?.shift) &&
+              !isProtectedDay(checkD) &&
               countOtherOffs(checkD, tech.id) === 0
             ) {
               chosenDate = checkD;
@@ -117,7 +125,7 @@ export function ensureMinMonthlyOffs(
           for (const targetDow of midweekPriority) {
             for (let j = streakEndIdx; j >= streakStartIdx; j--) {
               const checkD = monthDates[j];
-              if (parseDateKey(checkD).getDay() === targetDow && isWorkingShift(techSched.days[checkD]?.shift)) {
+              if (parseDateKey(checkD).getDay() === targetDow && isWorkingShift(techSched.days[checkD]?.shift) && !isProtectedDay(checkD)) {
                 chosenDate = checkD;
                 break;
               }
@@ -130,16 +138,31 @@ export function ensureMinMonthlyOffs(
           chosenDate = monthDates[streakEndIdx];
         }
 
-        techSched.days[chosenDate] = {
-          date: chosenDate,
-          shift: 'FG',
-          notes: 'Folga Geral 5x2 (Garantia Mínima 8 Folgas CLT)'
-        };
-        offCount++;
+        if (!isProtectedDay(chosenDate)) {
+          techSched.days[chosenDate] = {
+            date: chosenDate,
+            shift: 'FG',
+            notes: 'Folga Geral 5x2 (Garantia Mínima 8 Folgas CLT)'
+          };
+          offCount++;
+        } else {
+          break;
+        }
       }
 
       let finalOffs = monthDates.filter(d => isOffShift(techSched.days[d]?.shift)).length;
       if (finalOffs < 8) {
+        for (const d of monthDates) {
+          if (finalOffs >= 8) break;
+          if (isWorkingShift(techSched.days[d]?.shift) && countOtherOffs(d, tech.id) === 0) {
+            techSched.days[d] = {
+              date: d,
+              shift: 'FG',
+              notes: 'Folga Geral 5x2 (Garantia Mínima 8 Folgas CLT)'
+            };
+            finalOffs++;
+          }
+        }
         for (const d of monthDates) {
           if (finalOffs >= 8) break;
           if (isWorkingShift(techSched.days[d]?.shift)) {
@@ -577,19 +600,21 @@ export function enforce5x2CoverageRules(
   const minWorkingDynamic = Math.floor(totalVisivel * 0.66);
   const maxOffDynamic = Math.max(1, totalVisivel - minWorkingDynamic);
 
-  // Garante proporção mínima de atuação diária (Math.floor(totalVisivel * 0.66)) sem destruir FDs
+  // Garante proporção mínima de atuação diária (Math.floor(totalVisivel * 0.66))
+  // REGRA ESTRITA: FD é 100% INTOCÁVEL (nunca converter FD em TB ou FG)
   for (const d of sortedDates) {
     const workingTechs = activeTechs.filter(t => isWorkingShift(result[t.id]?.days[d]?.shift));
     const offTechs = activeTechs.filter(t => isOffShift(result[t.id]?.days[d]?.shift));
 
     if (workingTechs.length < minWorkingDynamic) {
       let needed = minWorkingDynamic - workingTechs.length;
-      // Prioriza converter FG isolada antes de mexer em FD
       for (const tech of offTechs) {
         if (needed <= 0) break;
         const techSched = result[tech.id];
         const day = techSched?.days[d];
-        if (!day || day.isOffRequestFulfilled || day.manualOverride) continue;
+        if (!day || day.shift === 'FD' || PROTECTED_ABSENCE_SHIFTS.has(day.shift) || day.isOffRequestFulfilled) {
+          continue;
+        }
         if (day.shift === 'FG') {
           techSched.days[d] = {
             date: d,
@@ -605,7 +630,9 @@ export function enforce5x2CoverageRules(
         if (excess <= 0) break;
         const techSched = result[tech.id];
         const day = techSched?.days[d];
-        if (!day || day.isOffRequestFulfilled || day.manualOverride) continue;
+        if (!day || day.shift === 'FD' || PROTECTED_ABSENCE_SHIFTS.has(day.shift) || day.isOffRequestFulfilled) {
+          continue;
+        }
         if (day.shift === 'FG') {
           techSched.days[d] = {
             date: d,

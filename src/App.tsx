@@ -1361,7 +1361,7 @@ export default function App() {
               next[techId].days[date] = {
                 date,
                 shift,
-                manualOverride: true,
+                manualOverride: false,
                 notes: row.horario || undefined
               };
             });
@@ -1489,7 +1489,7 @@ export default function App() {
                     [date]: {
                       date,
                       shift,
-                      manualOverride: true,
+                      manualOverride: false,
                       notes: notes || currentTech.days[date]?.notes
                     }
                   }
