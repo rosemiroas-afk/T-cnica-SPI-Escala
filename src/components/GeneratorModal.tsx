@@ -45,16 +45,13 @@ export const GeneratorModal: React.FC<GeneratorModalProps> = ({
   const [ensureDoubleWeekend, setEnsureDoubleWeekend] = useState<boolean>(true);
   const [targetDoubleWeekends, setTargetDoubleWeekends] = useState<number>(1);
   const [targetInversions, setTargetInversions] = useState<number>(2);
-  const [maxConsecutiveDays, setMaxConsecutiveDays] = useState<number>(regime === '5x2' ? 5 : maxConsecutiveDaysInit(regime));
+  const [maxConsecutiveDays, setMaxConsecutiveDays] = useState<number>(5);
   const [prioritizeRequests, setPrioritizeRequests] = useState<boolean>(true);
   const [balanceDDD, setBalanceDDD] = useState<boolean>(true);
-
-  function maxConsecutiveDaysInit(r: string) {
-    return r === '5x2' ? 5 : 6;
-  }
+  const [weekendSplitRatio, setWeekendSplitRatio] = useState<'60_40' | '70_30'>('60_40');
 
   // Regras específicas da Nova Escala 5x2 SPI (Padrão Mestre 2 Meses Corridos)
-  const [teamWeekendPercent5x2, setTeamWeekendPercent5x2] = useState<number>(50);
+  const [teamWeekendPercent5x2, setTeamWeekendPercent5x2] = useState<number>(33.3);
   const [consecutiveWeekendsCount5x2, setConsecutiveWeekendsCount5x2] = useState<number>(2);
   const [midweekSplitRule5x2, setMidweekSplitRule5x2] = useState<'ter_qui_qua_sex'>('ter_qui_qua_sex');
   const [midweekGroupBCount5x2, setMidweekGroupBCount5x2] = useState<number>(5);
@@ -94,9 +91,10 @@ export const GeneratorModal: React.FC<GeneratorModalProps> = ({
       ensureDoubleWeekend,
       targetDoubleWeekendsPerTech: targetDoubleWeekends,
       targetInversionsPerTech: targetInversions,
-      maxConsecutiveWorkDays: regime === '5x2' ? 5 : maxConsecutiveDays,
+      maxConsecutiveWorkDays: 5,
       prioritizeOffRequests: prioritizeRequests,
       balanceDDDCoverage: balanceDDD,
+      weekendSplitRatio,
       randomSeed: Date.now(),
 
       // Parâmetros 5x2 SPI
@@ -216,7 +214,7 @@ export const GeneratorModal: React.FC<GeneratorModalProps> = ({
                     type="button"
                     onClick={() => {
                       setRegime('6x1');
-                      setMaxConsecutiveDays(6);
+                      setMaxConsecutiveDays(5);
                     }}
                     className={`p-3 rounded-xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between ${
                       regime === '6x1'
@@ -274,23 +272,21 @@ export const GeneratorModal: React.FC<GeneratorModalProps> = ({
                 {regime === '5x2' ? (
                   /* 5x2 Configuration matching User Screenshots */
                   <div className="space-y-3">
-                    {/* % da equipe nos finais de semana */}
+                    {/* Divisão Sábado / Domingo (60%/40% ou 70%/30%) */}
                     <div className="p-3 bg-emerald-50/80 rounded-xl border border-emerald-300 shadow-2xs">
                       <label className="block text-xs font-bold text-emerald-950 mb-0.5">
-                        % da equipe nos finais de semana:
+                        Divisão da Equipe nos Finais de Semana (Sáb / Dom):
                       </label>
                       <p className="text-[11px] text-emerald-700 mb-1.5">
-                        Folga fixa de Sábado e Domingo.
+                        Mantém 1–2 FDs (Sáb+Dom) no mês para todos e prioriza maior equipe no Sábado.
                       </p>
                       <select
-                        value={teamWeekendPercent5x2}
-                        onChange={e => setTeamWeekendPercent5x2(Number(e.target.value))}
-                        className="w-full text-xs bg-white border border-emerald-300 rounded-lg px-2.5 py-1.5 font-bold text-emerald-900 focus:ring-2 focus:ring-emerald-500 shadow-2xs"
+                        value={weekendSplitRatio}
+                        onChange={e => setWeekendSplitRatio(e.target.value as '60_40' | '70_30')}
+                        className="w-full text-xs bg-white border border-emerald-300 rounded-lg px-2.5 py-1.5 font-bold text-emerald-900 focus:ring-2 focus:ring-emerald-500 shadow-2xs cursor-pointer"
                       >
-                        <option value={50}>50%</option>
-                        <option value={40}>40%</option>
-                        <option value={60}>60%</option>
-                        <option value={33.3}>33,3% (~1/3 da Equipe)</option>
+                        <option value="60_40">60% Sábado / 40% Domingo (Padrão)</option>
+                        <option value="70_30">70% Sábado / 30% Domingo</option>
                       </select>
                     </div>
 
@@ -447,15 +443,30 @@ export const GeneratorModal: React.FC<GeneratorModalProps> = ({
                       </select>
                     </div>
 
+                    {/* Divisão Sábado / Domingo 60/40 ou 70/30 */}
+                    <div className="p-3 bg-[#F4F5F7] dark:bg-[#262626] rounded-xl border border-[#E5E7EB] dark:border-[#2E2E2E]">
+                      <label className="block font-semibold text-[#1F2937] dark:text-white text-xs mb-1">
+                        Divisão nos Finais de Semana (Sáb / Dom):
+                      </label>
+                      <select
+                        value={weekendSplitRatio}
+                        onChange={e => setWeekendSplitRatio(e.target.value as '60_40' | '70_30')}
+                        className="w-full text-xs bg-white dark:bg-[#1E1E1E] border border-[#E5E7EB] dark:border-[#2E2E2E] rounded-lg px-2.5 py-1.5 font-semibold text-[#1F2937] dark:text-neutral-100 cursor-pointer"
+                      >
+                        <option value="60_40">60% Sábado / 40% Domingo (Padrão)</option>
+                        <option value="70_30">70% Sábado / 30% Domingo</option>
+                      </select>
+                    </div>
+
                     {/* Max consecutive days */}
                     <div className="p-3 bg-[#DCFCE7]/70 dark:bg-emerald-950/30 rounded-xl border border-[#86EFAC] dark:border-emerald-800 flex items-start gap-2.5">
                       <ShieldCheck className="w-4 h-4 text-[#166534] dark:text-emerald-400 mt-0.5 shrink-0" />
                       <div>
                         <span className="font-semibold text-[#166534] dark:text-emerald-300 text-xs block">
-                          Limite Rigoroso: Máximo 6 Dias Consecutivos (CLT)
+                          Limite Rigoroso: Máximo {maxConsecutiveDays} Dias Consecutivos (&le; 5 dias)
                         </span>
                         <p className="text-[11px] text-[#166534]/90 dark:text-emerald-400/90 mt-0.5">
-                          Proíbe 7 dias seguidos de trabalho inserindo folga compensada automática.
+                          Proíbe ultrapassar 5 dias seguidos de trabalho inserindo folga compensada automática.
                         </p>
                       </div>
                     </div>
@@ -616,11 +627,11 @@ export const GeneratorModal: React.FC<GeneratorModalProps> = ({
                       </li>
                       <li className="flex items-start gap-1.5">
                         <span className="text-[#E1261C] font-bold">•</span>
-                        <span><strong>Trava Horizontal Anti-7 Dias:</strong> Máximo de 6 TB consecutivos (apenas TB conta como trabalho; demais siglas zeram a sequência).</span>
+                        <span><strong>Trava Horizontal (&le; 5 Dias):</strong> Máximo de 5 TB consecutivos (apenas TB conta como trabalho; demais siglas zeram a sequência).</span>
                       </li>
                       <li className="flex items-start gap-1.5">
                         <span className="text-[#166534] font-bold">•</span>
-                        <span><strong>Cobertura Proporcional (~2/3 por dia):</strong> Cerca de 66% da equipe filtrada atua em todos os dias (incluindo Sábados e Domingos), sem travas fixas que quebrem equipes pequenas.</span>
+                        <span><strong>Divisão Sábado / Domingo:</strong> Atuação configurada em {weekendSplitRatio === '70_30' ? '70% Sábado / 30% Domingo' : '60% Sábado / 40% Domingo'} nos finais de semana, preservando os FDs.</span>
                       </li>
                     </ul>
                   </div>
@@ -680,11 +691,11 @@ export const GeneratorModal: React.FC<GeneratorModalProps> = ({
                     <ul className="space-y-1.5 text-[11px] text-[#6B7280] dark:text-neutral-300">
                       <li className="flex items-start gap-1.5">
                         <span className="text-[#166534] font-bold">•</span>
-                        <span><strong>Limite Estrito:</strong> Bloqueio total de 7 dias consecutivos trabalhados.</span>
+                        <span><strong>Limite Estrito (&le; 5 Dias):</strong> Bloqueio automático para nunca ultrapassar 5 dias consecutivos trabalhados.</span>
                       </li>
                       <li className="flex items-start gap-1.5">
                         <span className="text-[#E1261C] font-bold">•</span>
-                        <span><strong>Descanso Semanal:</strong> Folga compensatória inserida antes de qualquer virada.</span>
+                        <span><strong>Divisão FDS:</strong> Escalonamento em {weekendSplitRatio === '70_30' ? '70% Sábado / 30% Domingo' : '60% Sábado / 40% Domingo'} com folga compensatória antes de qualquer virada.</span>
                       </li>
                     </ul>
                   </div>

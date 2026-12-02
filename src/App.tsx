@@ -859,6 +859,7 @@ export default function App() {
   const [isTeamCsvModalOpen, setIsTeamCsvModalOpen] = useState(false);
   const [isWhatsAppOpen, setIsWhatsAppOpen] = useState(false);
   const [selectedTechForRequests, setSelectedTechForRequests] = useState<string | undefined>(undefined);
+  const [selectedDateForRequests, setSelectedDateForRequests] = useState<string | undefined>(undefined);
   const [isAtestadoModalOpen, setIsAtestadoModalOpen] = useState(false);
   const [isBancoHorasModalOpen, setIsBancoHorasModalOpen] = useState(false);
   const [techForAtestado, setTechForAtestado] = useState<Technician | null>(null);
@@ -1379,18 +1380,33 @@ export default function App() {
         });
       }
 
-      // C. Fetch Schedule Shifts from escalas (only >= 2026-11)
-      const { data: escalasData, error: escalasError } = await supabase
-        .from(SUPABASE_TABLES.escalas)
-        .select('*')
-        .order('updated_at', { ascending: false });
+      // C. Fetch Schedule Shifts from escalas (only >= 2026-11) with full pagination
+      const escalasData: any[] = [];
+      let escalasError: any = null;
+      const pageSize = 1000;
+      for (let from = 0; from < 20000; from += pageSize) {
+        const { data: pageRows, error: pageError } = await supabase
+          .from(SUPABASE_TABLES.escalas)
+          .select('*')
+          .gte('data', '2026-11-01')
+          .order('updated_at', { ascending: false })
+          .range(from, from + pageSize - 1);
+
+        if (pageError) {
+          escalasError = pageError;
+          break;
+        }
+        if (!pageRows || pageRows.length === 0) break;
+        escalasData.push(...pageRows);
+        if (pageRows.length < pageSize) break;
+      }
 
       if (isMissingTableError(escalasError)) {
         setMissingCloudTables(true);
       }
 
       const recoveredHoursByTechId = new Map<string, string>();
-      if (escalasData && Array.isArray(escalasData) && escalasData.length > 0 && !escalasError) {
+      if (escalasData.length > 0 && !escalasError) {
         setSchedules(prev => {
           const next: Record<string, TechnicianSchedule> = { ...prev };
           let detectedRegime: '6x1' | '5x2' | undefined;
@@ -2553,8 +2569,8 @@ export default function App() {
       const tech = visibleTechnicians.find(t => t.id === req.technicianId);
       const violation = checkCltConsecutiveWorkViolation(req.technicianId, req.date, visibleSchedules, tech?.name);
       if (violation.hasViolation) {
-        alert(
-          `⚠️ Infração CLT: Esta solicitação geraria ${violation.consecutiveDays} dias seguidos de trabalho.\n\nSolicitação não será enviada por violar regra de 7 dias seguidos.`
+        showToast(
+          `⚠️ Infração CLT: Esta solicitação geraria ${violation.consecutiveDays} dias seguidos de trabalho.`
         );
         return;
       }
@@ -2585,11 +2601,13 @@ export default function App() {
           if (error) console.error('Erro ao cadastrar folga:', error);
         });
 
+      showToast('✅ Solicitação de folga enviada para análise do líder!');
+
       if (hasManagerAccess) {
         setIsLeaderAlertOpen(true);
       }
     },
-    [visibleTechnicians, visibleSchedules, hasManagerAccess]
+    [visibleTechnicians, visibleSchedules, hasManagerAccess, showToast]
   );
 
   const handleApproveRequest = useCallback(
@@ -2711,17 +2729,55 @@ export default function App() {
     });
   }, []);
 
-  const handleOpenRequestsModal = (techId?: string) => {
+  const handleOpenRequestsModal = (techId?: string, date?: string) => {
     setSelectedTechForRequests(techId);
+    setSelectedDateForRequests(date);
     setIsRequestsOpen(true);
   };
+
+  const handleSyncCloudShifts = useCallback((techId: string, shiftMap: Record<string, ShiftType>) => {
+    if (!techId || !shiftMap || Object.keys(shiftMap).length === 0) return;
+    setSchedules(prev => {
+      const current = prev[techId] || { technicianId: techId, days: {} };
+      const mergedDays = { ...current.days };
+      let changed = false;
+
+      for (const [d, shift] of Object.entries(shiftMap)) {
+        if (d.slice(0, 7) < '2026-11') continue;
+        if (!mergedDays[d] || (!mergedDays[d].manualOverride && mergedDays[d].shift !== shift)) {
+          mergedDays[d] = {
+            date: d,
+            shift,
+            manualOverride: false,
+            notes: mergedDays[d]?.notes
+          };
+          changed = true;
+        }
+      }
+
+      if (!changed) return prev;
+      return {
+        ...prev,
+        [techId]: {
+          ...current,
+          days: mergedDays
+        }
+      };
+    });
+  }, []);
 
   const handleOpenAtestadoModal = useCallback(
     (tech?: Technician) => {
       if (tech) {
         setTechForAtestado(tech);
-      } else if (currentUser?.technicianId) {
-        const userTech = visibleTechnicians.find(t => t.id === currentUser.technicianId);
+      } else if (currentUser) {
+        const targetName = normalizeName(currentUser.name || '');
+        const userTech = visibleTechnicians.find(
+          t =>
+            (currentUser.technicianId && t.id === currentUser.technicianId) ||
+            (currentUser.id && t.id === currentUser.id) ||
+            (targetName && normalizeName(t.name) === targetName)
+        );
         setTechForAtestado(userTech || visibleTechnicians[0] || null);
       } else {
         setTechForAtestado(visibleTechnicians[0] || null);
@@ -2772,11 +2828,12 @@ export default function App() {
         const cloudId = String(data[0].id);
         setAtestados(prev => prev.map(a => (a.id === newAtestado.id ? { ...a, id: cloudId } : a)));
       }
-      alert(`✅ Atestado médico de ${newAtestado.technicianName} enviado com sucesso ao seu Líder!`);
+      showToast(`✅ Atestado médico de ${newAtestado.technicianName} enviado com sucesso ao seu Líder!`);
     } catch (e) {
       console.warn('Supabase atestados insert info:', e);
+      showToast(`✅ Atestado médico de ${newAtestado.technicianName} salvo localmente!`);
     }
-  }, []);
+  }, [showToast]);
 
   const handleDeleteAtestado = useCallback(async (id: string) => {
     setAtestados(prev => prev.filter(a => a.id !== id));
@@ -3079,12 +3136,12 @@ export default function App() {
 
       const activeVisibleTechs = visibleTechnicians.filter(t => t.active !== false);
       if (currentRegime === '5x2') {
-        enforce5x2CoverageRules(mergedTeam, targetDates, activeVisibleTechs);
+        enforce5x2CoverageRules(mergedTeam, targetDates, activeVisibleTechs, options.weekendSplitRatio, 5);
       }
 
-      // Trava horizontal CLT em toda a janela contínua (evita 7 dias seguidos na virada de mês)
+      // Trava horizontal contínua em toda a janela (máximo <= 5 dias trabalhados seguidos)
       const fullWindowDates = Array.from(new Set([...dates, ...targetDates])).sort();
-      enforceMax6ConsecutiveTB(mergedTeam, fullWindowDates, activeVisibleTechs);
+      enforceMax6ConsecutiveTB(mergedTeam, fullWindowDates, activeVisibleTechs, 5, currentRegime === '5x2' ? 'FG' : 'FC');
 
       for (const tech of visibleTechnicians) {
         if (mergedTeam[tech.id]?.days) {
@@ -3732,6 +3789,7 @@ export default function App() {
                 onOpenRequestsModal={handleOpenRequestsModal}
                 onOpenAtestadoModal={handleOpenAtestadoModal}
                 onDeleteAtestado={handleDeleteAtestado}
+                onSyncCloudShifts={handleSyncCloudShifts}
                 darkMode={darkMode}
               />
             )}
@@ -3800,6 +3858,7 @@ export default function App() {
                 onOpenRequestsModal={handleOpenRequestsModal}
                 onOpenAtestadoModal={handleOpenAtestadoModal}
                 onDeleteAtestado={handleDeleteAtestado}
+                onSyncCloudShifts={handleSyncCloudShifts}
                 onSave={handleSave}
                 darkMode={darkMode}
               />
@@ -3878,11 +3937,16 @@ export default function App() {
 
       <OffRequestsModal
         isOpen={isRequestsOpen}
-        onClose={() => setIsRequestsOpen(false)}
+        onClose={() => {
+          setIsRequestsOpen(false);
+          setSelectedDateForRequests(undefined);
+        }}
         technicians={visibleTechnicians}
         dates={dates}
         requests={visibleOffRequests}
         currentUser={currentUser}
+        initialTechId={selectedTechForRequests}
+        initialDate={selectedDateForRequests}
         onAddRequest={handleAddRequest}
         onDeleteRequest={handleDeleteRequest}
         onApproveRequest={handleApproveRequest}
@@ -3948,7 +4012,14 @@ export default function App() {
         onClose={() => setIsAtestadoModalOpen(false)}
         technician={
           techForAtestado ||
-          (currentUser?.technicianId ? visibleTechnicians.find(t => t.id === currentUser.technicianId) : null) ||
+          (currentUser
+            ? visibleTechnicians.find(
+                t =>
+                  (currentUser.technicianId && t.id === currentUser.technicianId) ||
+                  (currentUser.id && t.id === currentUser.id) ||
+                  (currentUser.name && normalizeName(t.name) === normalizeName(currentUser.name))
+              )
+            : null) ||
           visibleTechnicians[0]
         }
         onSaveAtestado={handleSaveAtestado}

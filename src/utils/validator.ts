@@ -245,21 +245,30 @@ export function checkCltConsecutiveWorkViolation(
   schedules: Record<string, { days: Record<string, { shift: string }> }>,
   technicianName?: string
 ): CltViolationDetails {
+  const noViolation: CltViolationDetails = {
+    hasViolation: false,
+    consecutiveDays: 0,
+    startDate: '',
+    endDate: '',
+    targetDate: requestedDate,
+    ruleCode: '',
+    message: ''
+  };
+
   if (!technicianId || !requestedDate) {
-    return {
-      hasViolation: false,
-      consecutiveDays: 0,
-      startDate: '',
-      endDate: '',
-      targetDate: requestedDate,
-      ruleCode: '',
-      message: ''
-    };
+    return noViolation;
+  }
+
+  const isReqSat = isSaturday(requestedDate);
+  const isReqSun = isSunday(requestedDate);
+
+  // Solicitação de folga em dia útil (Seg-Sex) converte o dia pedido em folga (FB/FP)
+  // e não cria nenhum novo dia trabalhado, portanto nunca causa infração de 7 dias seguidos.
+  if (!isReqSat && !isReqSun) {
+    return noViolation;
   }
 
   const reqDt = parseDateKey(requestedDate);
-  const isReqSat = isSaturday(requestedDate);
-  const isReqSun = isSunday(requestedDate);
 
   // Janela estrita de análise: 7 dias para trás e 7 dias para frente
   const windowDates: string[] = [];
@@ -268,75 +277,55 @@ export function checkCltConsecutiveWorkViolation(
     windowDates.push(formatDateKey(dt));
   }
 
-  // Mapa de turnos simulados caso a solicitação seja aprovada pelo gestor
+  const swappedWorkDate = isReqSat
+    ? formatDateKey(new Date(reqDt.getTime() + 24 * 60 * 60 * 1000))
+    : formatDateKey(new Date(reqDt.getTime() - 24 * 60 * 60 * 1000));
+
+  // Mapa de turnos simulados caso a solicitação de fim de semana seja aprovada pelo gestor.
+  // Dias sem registro na escala NÃO são fabricados como 'TB'.
   const techSched = schedules[technicianId];
   const simulatedShifts: Record<string, string> = {};
 
   for (const d of windowDates) {
     if (d === requestedDate) {
-      simulatedShifts[d] = isReqSat || isReqSun ? 'FG' : 'FB';
-    } else if (isReqSat) {
-      // Regra de Aprovação de Sábado: Domingo vira TB
-      const satDate = parseDateKey(requestedDate);
-      const sunDate = new Date(satDate.getTime() + 24 * 60 * 60 * 1000);
-      const sundayKey = formatDateKey(sunDate);
-      if (d === sundayKey) {
-        simulatedShifts[d] = 'TB';
-      } else {
-        simulatedShifts[d] = techSched?.days[d]?.shift || 'TB';
-      }
-    } else if (isReqSun) {
-      // Regra de Aprovação de Domingo: Sábado anterior vira TB
-      const sunDate = parseDateKey(requestedDate);
-      const satDate = new Date(sunDate.getTime() - 24 * 60 * 60 * 1000);
-      const saturdayKey = formatDateKey(satDate);
-      if (d === saturdayKey) {
-        simulatedShifts[d] = 'TB';
-      } else {
-        simulatedShifts[d] = techSched?.days[d]?.shift || 'TB';
-      }
+      simulatedShifts[d] = 'FG';
+    } else if (d === swappedWorkDate) {
+      simulatedShifts[d] = 'TB';
     } else {
-      simulatedShifts[d] = techSched?.days[d]?.shift || 'TB';
+      simulatedShifts[d] = techSched?.days?.[d]?.shift || '';
     }
   }
 
-  // Verifica se há alguma sequência de 7 ou mais dias seguidos de TB
-  let currentStreak = 0;
-  let streakStart = '';
-  let maxStreak = 0;
-  let maxStreakStart = '';
-  let maxStreakEnd = '';
-
-  for (let i = 0; i < windowDates.length; i++) {
-    const d = windowDates[i];
-    const shift = simulatedShifts[d];
-    const isWorking = isWorkingShift(shift);
-
-    if (isWorking) {
-      if (currentStreak === 0) {
-        streakStart = d;
-      }
-      currentStreak++;
-      if (currentStreak > maxStreak) {
-        maxStreak = currentStreak;
-        maxStreakStart = streakStart;
-        maxStreakEnd = d;
-      }
-    } else {
-      currentStreak = 0;
-    }
+  // Avalia a sequência contínua de TB que passa pelo dia de fim de semana convertido em TB
+  const swappedIdx = windowDates.indexOf(swappedWorkDate);
+  if (swappedIdx === -1) {
+    return noViolation;
   }
 
-  if (maxStreak >= 7) {
+  let left = swappedIdx;
+  while (left > 0 && isWorkingShift(simulatedShifts[windowDates[left - 1]])) {
+    left--;
+  }
+
+  let right = swappedIdx;
+  while (right < windowDates.length - 1 && isWorkingShift(simulatedShifts[windowDates[right + 1]])) {
+    right++;
+  }
+
+  const streakLength = right - left + 1;
+  const streakStart = windowDates[left];
+  const streakEnd = windowDates[right];
+
+  if (streakLength >= 7) {
     const techDisplayName = technicianName || 'Colaborador';
     const ruleCode = 'Artigo 67 da CLT e OJ 410 da SDI-1 do TST';
-    const message = `Atenção: Caso esta solicitação de folga para ${formatDisplayDate(requestedDate)} seja aceita pelo administrador, ${techDisplayName} terá ${maxStreak} dias trabalhados seguidos (de ${formatDisplayDate(maxStreakStart)} a ${formatDisplayDate(maxStreakEnd)}), infringindo regras trabalhistas da CLT.\n\nSolicitação não será enviada por violar regra de 7 dias seguidos.`;
+    const message = `Atenção: Caso esta solicitação de folga para ${formatDisplayDate(requestedDate)} seja aceita pelo administrador, ${techDisplayName} terá ${streakLength} dias trabalhados seguidos (de ${formatDisplayDate(streakStart)} a ${formatDisplayDate(streakEnd)}), infringindo regras trabalhistas da CLT.\n\nSolicitação não será enviada por violar regra de 7 dias seguidos.`;
 
     return {
       hasViolation: true,
-      consecutiveDays: maxStreak,
-      startDate: maxStreakStart,
-      endDate: maxStreakEnd,
+      consecutiveDays: streakLength,
+      startDate: streakStart,
+      endDate: streakEnd,
       targetDate: requestedDate,
       ruleCode,
       message
@@ -344,12 +333,7 @@ export function checkCltConsecutiveWorkViolation(
   }
 
   return {
-    hasViolation: false,
-    consecutiveDays: maxStreak,
-    startDate: '',
-    endDate: '',
-    targetDate: requestedDate,
-    ruleCode: '',
-    message: ''
+    ...noViolation,
+    consecutiveDays: streakLength
   };
 }

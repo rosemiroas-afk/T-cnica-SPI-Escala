@@ -5,6 +5,13 @@ import { checkCltConsecutiveWorkViolation, CltViolationDetails } from '../utils/
 import { CltViolationModal } from './CltViolationModal';
 import { X, Plus, Trash2, Calendar, CheckCircle2, Clock, Check, Ban } from 'lucide-react';
 
+const normalizeText = (val?: string): string =>
+  String(val || '')
+    .trim()
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
 interface OffRequestsModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -12,6 +19,8 @@ interface OffRequestsModalProps {
   dates: string[];
   requests: OffRequest[];
   currentUser?: AppUser | null;
+  initialTechId?: string;
+  initialDate?: string;
   onAddRequest: (req: Omit<OffRequest, 'id' | 'createdAt' | 'status'>) => void;
   onDeleteRequest: (id: string) => void;
   onApproveRequest?: (id: string) => void;
@@ -26,6 +35,8 @@ export const OffRequestsModal: React.FC<OffRequestsModalProps> = ({
   dates,
   requests,
   currentUser,
+  initialTechId,
+  initialDate,
   onAddRequest,
   onDeleteRequest,
   onApproveRequest,
@@ -33,10 +44,33 @@ export const OffRequestsModal: React.FC<OffRequestsModalProps> = ({
   schedules
 }) => {
   const isAdmin = currentUser?.role === 'leader' || currentUser?.role === 'admin';
-  const myTechId = !isAdmin && currentUser?.technicianId ? currentUser.technicianId : technicians[0]?.id || '';
+
+  const resolvedLoggedTech = React.useMemo(() => {
+    if (isAdmin) return null;
+    if (initialTechId) {
+      const fromInitial = technicians.find(t => t.id === initialTechId);
+      if (fromInitial) return fromInitial;
+    }
+    if (!currentUser) return null;
+    const targetName = normalizeText(currentUser.name);
+    const targetLogin = (currentUser.login || '').trim().toLowerCase();
+    return (
+      technicians.find(
+        t =>
+          (currentUser.technicianId && t.id === currentUser.technicianId) ||
+          (currentUser.id && t.id === currentUser.id) ||
+          (targetLogin && t.login && t.login.trim().toLowerCase() === targetLogin) ||
+          (targetName && normalizeText(t.name) === targetName)
+      ) || null
+    );
+  }, [isAdmin, initialTechId, technicians, currentUser]);
+
+  const myTechId = !isAdmin
+    ? resolvedLoggedTech?.id || initialTechId || currentUser?.technicianId || technicians[0]?.id || ''
+    : initialTechId || technicians[0]?.id || '';
 
   const [selectedTechId, setSelectedTechId] = useState<string>(myTechId);
-  const [selectedDate, setSelectedDate] = useState<string>(dates[0] || '');
+  const [selectedDate, setSelectedDate] = useState<string>(initialDate || dates[0] || '');
   const [category, setCategory] = useState<'casamento' | 'medico' | 'aniversario' | 'pessoal' | 'outro'>('casamento');
   const [priority, setPriority] = useState<'alta' | 'media' | 'baixa'>('alta');
   const [observations, setObservations] = useState<string[]>(['']);
@@ -45,20 +79,36 @@ export const OffRequestsModal: React.FC<OffRequestsModalProps> = ({
   const [rejectReason, setRejectReason] = useState<string>('');
   const [cltViolation, setCltViolation] = useState<CltViolationDetails | null>(null);
 
-  useEffect(() => {
-    if (!isAdmin && currentUser?.technicianId) {
-      setSelectedTechId(currentUser.technicianId);
-      setFilterTech(currentUser.technicianId);
-    } else if (isAdmin) {
-      setFilterTech('all');
+  const dateOptions = React.useMemo(() => {
+    if (initialDate && !dates.includes(initialDate)) {
+      return [initialDate, ...dates].sort();
     }
-  }, [currentUser, isAdmin]);
+    return dates;
+  }, [dates, initialDate]);
 
   useEffect(() => {
-    if ((!selectedDate || !dates.includes(selectedDate)) && dates.length > 0) {
-      setSelectedDate(dates[0]);
+    if (!isAdmin && myTechId) {
+      setSelectedTechId(myTechId);
+      setFilterTech(myTechId);
+    } else if (isAdmin) {
+      if (initialTechId) {
+        setSelectedTechId(initialTechId);
+      }
+      setFilterTech('all');
     }
-  }, [dates, selectedDate]);
+  }, [myTechId, isAdmin, initialTechId, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setCltViolation(null);
+      return;
+    }
+    if (initialDate) {
+      setSelectedDate(initialDate);
+    } else if ((!selectedDate || !dateOptions.includes(selectedDate)) && dateOptions.length > 0) {
+      setSelectedDate(dateOptions[0]);
+    }
+  }, [isOpen, initialDate, dateOptions]);
 
   if (!isOpen) return null;
 
@@ -168,7 +218,7 @@ export const OffRequestsModal: React.FC<OffRequestsModalProps> = ({
                       onChange={e => setSelectedDate(e.target.value)}
                       className="w-full text-xs bg-white dark:bg-[#1E1E1E] border border-[#E5E7EB] dark:border-[#2E2E2E] rounded-lg px-3 py-2 text-[#1F2937] dark:text-neutral-100 focus:ring-2 focus:ring-[#E1261C]"
                     >
-                      {dates.map(d => (
+                      {dateOptions.map(d => (
                         <option key={d} value={d}>
                           {formatDisplayDate(d)}
                         </option>

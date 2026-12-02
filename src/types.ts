@@ -326,9 +326,10 @@ export interface GeneratorOptions {
   ensureDoubleWeekend: boolean; // default true
   targetDoubleWeekendsPerTech: number; // default 1 or 2
   targetInversionsPerTech: number; // default 2
-  maxConsecutiveWorkDays: number; // default 6 (CLT 6x1) or 5 (5x2)
+  maxConsecutiveWorkDays: number; // default <= 5 dias seguidos
   prioritizeOffRequests: boolean; // default true
   balanceDDDCoverage: boolean; // default true
+  weekendSplitRatio?: '60_40' | '70_30'; // Divisão Sábado / Domingo nos finais de semana (padrão 60/40)
   randomSeed?: number;
 
   // Regras específicas da Nova Escala 5x2 SPI

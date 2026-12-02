@@ -58,9 +58,10 @@ interface TechnicianViewProps {
   onSelectMonth?: (monthKey: string) => void;
   onAddRequest: (req: Omit<OffRequest, 'id' | 'createdAt' | 'status'>) => void;
   onUpdateShift: (techId: string, date: string, shift: ShiftType) => void;
-  onOpenRequestsModal?: (techId: string) => void;
+  onOpenRequestsModal?: (techId: string, date?: string) => void;
   onOpenAtestadoModal?: (tech: Technician) => void;
   onDeleteAtestado?: (id: string) => void;
+  onSyncCloudShifts?: (techId: string, shifts: Record<string, ShiftType>) => void;
   onSave?: () => void;
   darkMode?: boolean;
   activeTab?: 'escala' | 'banco_horas';
@@ -85,6 +86,7 @@ export const TechnicianView: React.FC<TechnicianViewProps> = ({
   onOpenRequestsModal,
   onOpenAtestadoModal,
   onDeleteAtestado,
+  onSyncCloudShifts,
   onSave,
   darkMode = false,
   activeTab: propActiveTab = 'escala'
@@ -183,11 +185,12 @@ export const TechnicianView: React.FC<TechnicianViewProps> = ({
         });
 
         setUserCloudShifts(shiftMap);
+        onSyncCloudShifts?.(targetUserId, shiftMap);
       }
     } catch (err) {
       console.error('Erro ao consultar escala no Supabase para o usuário logado:', err);
     }
-  }, [currentTech?.id, currentUser?.id, currentUser?.technicianId]);
+  }, [currentTech?.id, currentUser?.id, currentUser?.technicianId, onSyncCloudShifts]);
 
   // Função para buscar lançamentos atualizados do Banco de Horas (estritamente filtrados pela equipe atual)
   const buscarBancoHoras = useCallback(async () => {
@@ -778,7 +781,7 @@ export const TechnicianView: React.FC<TechnicianViewProps> = ({
                       if (isAdmin) {
                         setAdminPickerDate(d);
                       } else if (onOpenRequestsModal && currentTech) {
-                        onOpenRequestsModal(currentTech.id);
+                        onOpenRequestsModal(currentTech.id, d);
                       }
                     }}
                     style={{
