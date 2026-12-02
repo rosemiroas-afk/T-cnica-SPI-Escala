@@ -3,7 +3,7 @@ import { Technician, TechnicianSchedule, ShiftType, SHIFT_TYPES, OFFICIAL_LEGEND
 import { formatDisplayDate, parseDateKey, isSaturday, isSunday, MONTHS_PT, getCurrentAndNextMonthWindow } from '../utils/dateUtils';
 import { AuditResult, isOffShift, isWorkingShift, validateSchedule } from '../utils/validator';
 import { getDddInfo } from '../data/defaultTechnicians';
-import { Filter, Search, AlertTriangle, Star, Trash2, Check, FileSpreadsheet, X, HelpCircle, Upload, Eye, Calendar, ChevronLeft, ChevronRight, Sparkles, Palmtree } from 'lucide-react';
+import { Filter, Search, AlertTriangle, Star, Trash2, Check, FileSpreadsheet, X, HelpCircle, Upload, Eye, Calendar, ChevronLeft, ChevronRight, Sparkles, Palmtree, ChevronDown, ChevronUp } from 'lucide-react';
 
 interface RosterTableProps {
   technicians: Technician[];
@@ -54,6 +54,7 @@ export const RosterTable: React.FC<RosterTableProps> = ({
   const [selectedDDD, setSelectedDDD] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activePicker, setActivePicker] = useState<ActiveCellPicker | null>(null);
+  const [isLegendExpanded, setIsLegendExpanded] = useState<boolean>(true);
   const pickerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -1015,65 +1016,59 @@ export const RosterTable: React.FC<RosterTableProps> = ({
         </div>
       )}
 
-      {/* Official Legenda */}
-      <div className="p-4 border-t border-[#E5E7EB] dark:border-[#2E2E2E] bg-[#F4F5F7]/80 dark:bg-[#1A1A1A] flex flex-col gap-3">
-        <div className="flex items-center justify-between flex-wrap gap-2">
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-md bg-emerald-100 text-emerald-950 border border-emerald-300 font-black text-xs uppercase tracking-wider shadow-2xs">
-              LEGENDA OFICIAL SPI (13 SIGLAS)
-            </span>
-            <span className="text-xs font-semibold text-[#6B7280] dark:text-neutral-300">
-              Disponível para seleção em todos os dias e colaboradores
-            </span>
-          </div>
+      {/* Official Legenda (Compacta) */}
+      <div className="px-3 py-2 border-t border-[#E5E7EB] dark:border-[#2E2E2E] bg-[#F4F5F7]/80 dark:bg-[#1A1A1A] flex flex-col gap-1.5">
+        <div className="flex items-center justify-between flex-wrap gap-1.5">
           <div className="flex items-center gap-2 flex-wrap">
-            <div className="text-[11px] font-bold text-[#92400E] dark:text-amber-300 bg-[#FEF3C7] dark:bg-amber-950/60 border border-amber-300 dark:border-amber-900/60 px-2.5 py-1 rounded-lg">
-              ⚠️ Regra: Todas as nomenclaturas zeram a sequência, exceto <strong>TB</strong> (Trabalho).
-            </div>
-            <div className="text-[11px] font-bold text-rose-950 dark:text-rose-200 bg-rose-100/90 dark:bg-rose-950/55 border border-rose-200 dark:border-rose-900/70 px-2.5 py-1 rounded-lg flex items-center gap-1.5">
-              <AlertTriangle className="w-3.5 h-3.5 text-rose-700 dark:text-rose-300 shrink-0" />
-              <span><strong>Alerta Vermelho Claro:</strong> 7 ou mais dias seguidos de <strong>TB</strong> (acima do limite CLT de 6 dias).</span>
-            </div>
+            <button
+              type="button"
+              onClick={() => setIsLegendExpanded(prev => !prev)}
+              className="px-2 py-0.5 rounded-md bg-emerald-100 hover:bg-emerald-200 text-emerald-950 border border-emerald-300 font-black text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors"
+              title={isLegendExpanded ? 'Recolher legenda' : 'Expandir legenda'}
+            >
+              <span>Legenda SPI (13)</span>
+              {isLegendExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+            </button>
+
+            <span className="text-[10px] font-semibold text-[#92400E] dark:text-amber-300 bg-[#FEF3C7] dark:bg-amber-950/60 border border-amber-300/80 dark:border-amber-900/60 px-2 py-0.5 rounded-md">
+              ⚠️ Todas zeram sequência exceto <strong>TB</strong>
+            </span>
+
+            <span className="text-[10px] font-semibold text-rose-950 dark:text-rose-200 bg-rose-100/90 dark:bg-rose-950/55 border border-rose-200 dark:border-rose-900/70 px-2 py-0.5 rounded-md flex items-center gap-1">
+              <AlertTriangle className="w-3 h-3 text-rose-700 dark:text-rose-300 shrink-0" />
+              <span><strong>Alerta Vermelho:</strong> 7+ <strong>TB</strong> seguidos</span>
+            </span>
           </div>
+
+          <span className="text-[10px] text-[#6B7280] dark:text-neutral-400">
+            {readOnly
+              ? '🔒 Modo Somente Leitura'
+              : '💡 Clique em qualquer célula da tabela para alterar a sigla do dia'}
+          </span>
         </div>
 
-        {/* Legend grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
-          {OFFICIAL_LEGEND_ITEMS.map(item => (
-            <div
-              key={item.type}
-              style={{
-                backgroundColor: item.bgColor,
-                borderColor: item.borderColor
-              }}
-              className="flex items-center gap-2 p-2 rounded-lg border shadow-2xs transition-transform hover:scale-[1.01]"
-            >
-              <span
+        {isLegendExpanded && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {OFFICIAL_LEGEND_ITEMS.map(item => (
+              <div
+                key={item.type}
                 style={{
                   backgroundColor: item.bgColor,
-                  borderColor: item.borderColor,
-                  color: '#000000'
+                  borderColor: item.borderColor
                 }}
-                className="w-9 h-6 flex items-center justify-center font-black text-xs rounded-xs border shadow-2xs shrink-0"
+                title={`${item.shortLabel} — ${item.label}`}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border shadow-2xs"
               >
-                {item.shortLabel}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="font-black text-xs truncate text-[#000000]">
+                <span className="font-black text-[10px] text-[#000000] leading-none">
+                  {item.shortLabel}
+                </span>
+                <span className="text-[10px] font-semibold text-[#000000]/85 leading-none whitespace-nowrap">
                   {item.label}
-                </div>
+                </span>
               </div>
-            </div>
-          ))}
-        </div>
-
-        <div className="text-[11px] text-[#6B7280] dark:text-neutral-400 text-center sm:text-left">
-          {readOnly ? (
-            <span>🔒 <strong>Modo Somente Leitura:</strong> Esta conta possui acesso exclusivo de visualização da matriz e do dashboard de análises. Nenhuma alteração na escala é permitida.</span>
-          ) : (
-            <span>💡 Para alterar a escala de qualquer colaborador em qualquer dia, basta <strong>clicar sobre a célula do dia</strong> na tabela e escolher a opção desejada.</span>
-          )}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
