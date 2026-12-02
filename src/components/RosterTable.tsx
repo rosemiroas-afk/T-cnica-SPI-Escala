@@ -3,7 +3,7 @@ import { Technician, TechnicianSchedule, ShiftType, SHIFT_TYPES, OFFICIAL_LEGEND
 import { formatDisplayDate, parseDateKey, isSaturday, isSunday, MONTHS_PT, getCurrentAndNextMonthWindow } from '../utils/dateUtils';
 import { AuditResult, isOffShift, isWorkingShift, validateSchedule } from '../utils/validator';
 import { getDddInfo } from '../data/defaultTechnicians';
-import { Filter, Search, AlertTriangle, Star, Trash2, Check, FileSpreadsheet, X, HelpCircle, Upload, Eye, Calendar, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
+import { Filter, Search, AlertTriangle, Star, Trash2, Check, FileSpreadsheet, X, HelpCircle, Upload, Eye, Calendar, ChevronLeft, ChevronRight, Sparkles, Palmtree } from 'lucide-react';
 
 interface RosterTableProps {
   technicians: Technician[];
@@ -13,6 +13,7 @@ interface RosterTableProps {
   auditResult: AuditResult;
   offRequests: OffRequest[];
   onUpdateShift: (techId: string, date: string, shift: ShiftType, notes?: string) => void;
+  onApplyVacation?: (techId: string, startDate: string, endDate: string) => void;
   onOpenRequests: (techId?: string) => void;
   onClearSchedule?: () => void;
   onSave?: () => void;
@@ -39,6 +40,7 @@ export const RosterTable: React.FC<RosterTableProps> = ({
   auditResult,
   offRequests,
   onUpdateShift,
+  onApplyVacation,
   onOpenRequests,
   onClearSchedule,
   onSave,
@@ -54,6 +56,53 @@ export const RosterTable: React.FC<RosterTableProps> = ({
   const [activePicker, setActivePicker] = useState<ActiveCellPicker | null>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Quick Férias (FR) assignment bar state
+  const activeRosterTechs = useMemo(
+    () =>
+      technicians
+        .filter(t => t.active !== false)
+        .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
+    [technicians]
+  );
+  const [vacationTechId, setVacationTechId] = useState<string>('');
+  const [vacationStartDate, setVacationStartDate] = useState<string>('');
+  const [vacationEndDate, setVacationEndDate] = useState<string>('');
+  const [vacationError, setVacationError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (activeRosterTechs.length === 0) {
+      setVacationTechId('');
+    } else if (!vacationTechId || !activeRosterTechs.some(t => t.id === vacationTechId)) {
+      setVacationTechId(activeRosterTechs[0].id);
+    }
+  }, [activeRosterTechs, vacationTechId]);
+
+  const vacationDayCount = useMemo(() => {
+    if (!vacationStartDate || !vacationEndDate || vacationEndDate < vacationStartDate) return 0;
+    const start = parseDateKey(vacationStartDate);
+    const end = parseDateKey(vacationEndDate);
+    return Math.round((end.getTime() - start.getTime()) / 86400000) + 1;
+  }, [vacationStartDate, vacationEndDate]);
+
+  const handleSaveVacation = () => {
+    setVacationError(null);
+    if (!vacationTechId) {
+      setVacationError('Selecione um colaborador da matriz.');
+      return;
+    }
+    if (!vacationStartDate || !vacationEndDate) {
+      setVacationError('Informe as datas de Saída e Retorno.');
+      return;
+    }
+    if (vacationEndDate < vacationStartDate) {
+      setVacationError('A data de Retorno não pode ser anterior à Saída.');
+      return;
+    }
+    onApplyVacation?.(vacationTechId, vacationStartDate, vacationEndDate);
+    setVacationStartDate('');
+    setVacationEndDate('');
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -410,19 +459,19 @@ export const RosterTable: React.FC<RosterTableProps> = ({
             </div>
           ) : (
             <>
-              {/* Hidden File Input for CSV/Text Upload */}
+              {/* Hidden File Input for Excel/CSV/Text Upload */}
               <input
                 type="file"
                 ref={fileInputRef}
                 onChange={handleFileChange}
-                accept=".csv,.txt,.tsv"
+                accept=".xlsx,.xls,.csv,.txt,.tsv"
                 className="hidden"
               />
 
               <button
                 onClick={() => fileInputRef.current?.click()}
                 className="px-3 py-1.5 bg-[#1F2937] hover:bg-black dark:bg-[#262626] dark:hover:bg-[#333333] text-white border border-transparent dark:border-[#2E2E2E] rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                title="Importar Escala da Planilha (Selecione arquivo CSV ou Texto longo do seu computador)"
+                title="Importar Escala da Planilha (Excel .xlsx/.xls ou CSV no formato NOME, DDD, ESCALA, datas)"
               >
                 <Upload className="w-3.5 h-3.5 text-white" />
                 <span>Escala da Planilha</span>
@@ -477,6 +526,103 @@ export const RosterTable: React.FC<RosterTableProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Quick Férias (FR) Assignment Bar */}
+      {!readOnly && onApplyVacation && activeRosterTechs.length > 0 && (
+        <div className="px-4 py-2.5 border-b border-[#E5E7EB] dark:border-[#2E2E2E] bg-white dark:bg-[#1E1E1E] flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2 text-xs font-bold text-[#1F2937] dark:text-neutral-200 uppercase tracking-wider shrink-0">
+            <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-[#c6e0b4] text-[#000000] font-black text-[11px] border border-emerald-400/50">
+              FR
+            </span>
+            <span className="flex items-center gap-1">
+              <Palmtree className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+              Programar Férias:
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap flex-1">
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="vacation-tech-select" className="text-[11px] font-semibold text-[#6B7280] dark:text-neutral-400">
+                Colaborador:
+              </label>
+              <select
+                id="vacation-tech-select"
+                value={vacationTechId}
+                onChange={e => {
+                  setVacationTechId(e.target.value);
+                  setVacationError(null);
+                }}
+                className="text-xs font-semibold bg-[#F4F5F7] dark:bg-[#262626] border border-[#E5E7EB] dark:border-[#2E2E2E] rounded-lg px-2.5 py-1.5 text-[#1F2937] dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-emerald-600 min-w-[210px] max-w-[280px]"
+              >
+                {activeRosterTechs.map(t => (
+                  <option key={t.id} value={t.id}>
+                    {t.name} (DDD {t.ddd})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="vacation-start-date" className="text-[11px] font-semibold text-[#6B7280] dark:text-neutral-400">
+                Saída:
+              </label>
+              <input
+                id="vacation-start-date"
+                type="date"
+                value={vacationStartDate}
+                onChange={e => {
+                  const val = e.target.value;
+                  setVacationStartDate(val);
+                  if (vacationEndDate && val && vacationEndDate < val) {
+                    setVacationEndDate(val);
+                  }
+                  setVacationError(null);
+                }}
+                className="text-xs font-semibold bg-[#F4F5F7] dark:bg-[#262626] border border-[#E5E7EB] dark:border-[#2E2E2E] rounded-lg px-2.5 py-1.5 text-[#1F2937] dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-emerald-600 tabular-nums"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="vacation-end-date" className="text-[11px] font-semibold text-[#6B7280] dark:text-neutral-400">
+                Retorno:
+              </label>
+              <input
+                id="vacation-end-date"
+                type="date"
+                value={vacationEndDate}
+                min={vacationStartDate || undefined}
+                onChange={e => {
+                  setVacationEndDate(e.target.value);
+                  setVacationError(null);
+                }}
+                className="text-xs font-semibold bg-[#F4F5F7] dark:bg-[#262626] border border-[#E5E7EB] dark:border-[#2E2E2E] rounded-lg px-2.5 py-1.5 text-[#1F2937] dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-emerald-600 tabular-nums"
+              />
+            </div>
+
+            {vacationDayCount > 0 && (
+              <span className="text-[11px] font-bold px-2 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 tabular-nums">
+                {vacationDayCount} {vacationDayCount === 1 ? 'dia' : 'dias'} de FR
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={handleSaveVacation}
+              className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+              title="Aplicar FR nos dias selecionados e salvar na escala do colaborador e na matriz"
+            >
+              <Check className="w-3.5 h-3.5 text-white" />
+              <span>Salvar Férias (FR)</span>
+            </button>
+
+            {vacationError && (
+              <span className="text-xs font-semibold text-[#E1261C] dark:text-red-400">
+                {vacationError}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Main Roster Matrix Table */}
       <div className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-270px)] border-t border-[#E5E7EB] dark:border-[#2E2E2E]">

@@ -416,12 +416,14 @@ export const TechnicianView: React.FC<TechnicianViewProps> = ({
     const mergedDays = { ...(baseSched.days || {}) };
 
     for (const [d, shift] of Object.entries(userCloudShifts)) {
-      mergedDays[d] = {
-        date: d,
-        shift: shift,
-        manualOverride: true,
-        notes: mergedDays[d]?.notes || currentTech.shiftHours
-      };
+      if (!mergedDays[d]?.manualOverride) {
+        mergedDays[d] = {
+          date: d,
+          shift: shift,
+          manualOverride: true,
+          notes: mergedDays[d]?.notes || currentTech.shiftHours
+        };
+      }
     }
 
     return {

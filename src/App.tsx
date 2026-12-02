@@ -15,7 +15,7 @@ import { generateDateRange, MONTHS_PT, isSaturday, isSunday, parseDateKey, forma
 import { generateSchedule, enforce5x2CoverageRules, enforceMax6ConsecutiveTB } from './utils/scheduler';
 import { validateSchedule, checkCltConsecutiveWorkViolation, isOffShift, isWorkingShift } from './utils/validator';
 import { exportScheduleToExcel } from './utils/exportUtils';
-import { parseScheduleLongCsv, normalizeName } from './utils/csvScheduleParser';
+import { parseScheduleFile, normalizeName } from './utils/csvScheduleParser';
 import { ParsedTeamRow, extractDddAndPhone } from './utils/csvTeamParser';
 import { normalizeBancoHorasRecord, isCollaboratorNameMatch } from './utils/csvBancoHorasParser';
 import { Header, AppTab } from './components/Header';
@@ -2318,6 +2318,77 @@ export default function App() {
     [allTechnicians, period.regime]
   );
 
+  const handleApplyVacation = useCallback(
+    async (techId: string, startDate: string, endDate: string) => {
+      if (!techId || !startDate || !endDate || endDate < startDate) return;
+
+      const tech = allTechnicians.find(t => t.id === techId);
+      const startObj = parseDateKey(startDate);
+      const endObj = parseDateKey(endDate);
+      const vacationDates: string[] = [];
+
+      const cursor = new Date(startObj.getTime());
+      while (cursor <= endObj && vacationDates.length < 366) {
+        vacationDates.push(formatDateKey(cursor));
+        cursor.setDate(cursor.getDate() + 1);
+      }
+
+      if (vacationDates.length === 0) return;
+
+      const vacationNote = `Férias (Saída: ${formatDateKey(startObj)} - Retorno: ${formatDateKey(endObj)})`;
+
+      setSchedules(prev => {
+        const currentTechSched = prev[techId] || { technicianId: techId, days: {} };
+        const updatedDays = { ...currentTechSched.days };
+        for (const d of vacationDates) {
+          updatedDays[d] = {
+            date: d,
+            shift: 'FR',
+            manualOverride: true,
+            notes: vacationNote
+          };
+        }
+        return {
+          ...prev,
+          [techId]: {
+            ...currentTechSched,
+            days: updatedDays
+          }
+        };
+      });
+
+      try {
+        await supabase
+          .from(SUPABASE_TABLES.escalas)
+          .delete()
+          .eq('id_usuario', techId)
+          .gte('data', vacationDates[0])
+          .lte('data', vacationDates[vacationDates.length - 1]);
+
+        const rows = vacationDates.map(d => ({
+          id_usuario: techId,
+          data: d,
+          tipo_escala: period.regime || '6x1',
+          legenda_dia: 'FR',
+          horario: tech?.shiftHours || null,
+          updated_at: new Date().toISOString()
+        }));
+
+        for (let i = 0; i < rows.length; i += 100) {
+          const chunk = rows.slice(i, i + 100);
+          await supabase.from(SUPABASE_TABLES.escalas).insert(chunk);
+        }
+      } catch (err) {
+        console.warn('Falha ao salvar férias FR no Supabase:', err);
+      }
+
+      showToast(
+        `✅ Férias (FR) lançadas para ${tech?.name || 'colaborador'}: ${vacationDates.length} dia(s) (${vacationDates[0]} a ${vacationDates[vacationDates.length - 1]})!`
+      );
+    },
+    [allTechnicians, period.regime, showToast]
+  );
+
   const handleAddRequest = useCallback(
     (req: Omit<OffRequest, 'id' | 'createdAt' | 'status'>) => {
       const tech = visibleTechnicians.find(t => t.id === req.technicianId);
@@ -2579,18 +2650,19 @@ export default function App() {
     }
   }, [visibleTechIds, showToast]);
 
-  // Scoped Upload Long CSV Schedule (matches within visibleTechnicians; creates new techs when a single leader is targeted)
+  // Scoped Upload Matrix (.xlsx/.xls/.csv) or Long CSV Schedule
   const handleUploadScheduleFile = useCallback(
     async (file: File) => {
       if (!hasManagerAccess) return;
       try {
-        const text = await file.text();
-        const result = parseScheduleLongCsv(text);
+        const result = await parseScheduleFile(file, dates);
 
         if (result.validRowsCount === 0) {
           alert(
             `Não foi possível carregar a escala do arquivo:\n` +
-              (result.errors.length > 0 ? result.errors.slice(0, 3).join('\n') : 'Nenhuma linha válida no padrão: Data, Nome, DDD, Escala, Status.')
+              (result.errors.length > 0
+                ? result.errors.slice(0, 3).join('\n')
+                : 'Nenhuma linha válida no padrão da matriz (NOME, DDD, ESCALA, datas) ou CSV longo.')
           );
           return;
         }
@@ -2680,7 +2752,13 @@ export default function App() {
           const next = { ...prev };
           for (const t of updatedVisibleTechs) {
             if (newTeamSchedules[t.id] && Object.keys(newTeamSchedules[t.id].days).length > 0) {
-              next[t.id] = newTeamSchedules[t.id];
+              next[t.id] = {
+                technicianId: t.id,
+                days: {
+                  ...(prev[t.id]?.days || {}),
+                  ...newTeamSchedules[t.id].days
+                }
+              };
             }
           }
           return next;
@@ -2699,10 +2777,10 @@ export default function App() {
         );
       } catch (err) {
         console.error('Erro ao ler arquivo da escala:', err);
-        alert('Erro inesperado ao processar o arquivo. Certifique-se de que é um arquivo CSV ou texto com colunas: Data, Nome, DDD, Escala, Status.');
+        alert('Erro inesperado ao processar o arquivo. Certifique-se de que é uma planilha Excel (.xlsx) ou CSV no formato da matriz.');
       }
     },
-    [hasManagerAccess, singleEditableLeaderId, visibleTechnicians, leadersList, currentUser]
+    [hasManagerAccess, singleEditableLeaderId, visibleTechnicians, leadersList, currentUser, dates]
   );
 
   // Scoped Cloud Save (NEVER deletes another leader's escalas!)
@@ -3337,6 +3415,7 @@ export default function App() {
                 auditResult={auditResult}
                 offRequests={visibleOffRequests}
                 onUpdateShift={handleUpdateShift}
+                onApplyVacation={handleApplyVacation}
                 onOpenRequests={handleOpenRequestsModal}
                 onClearSchedule={handleClearSchedule}
                 onSave={handleSave}
