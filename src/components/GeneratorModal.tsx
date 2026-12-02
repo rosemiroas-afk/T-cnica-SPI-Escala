@@ -312,10 +312,10 @@ export const GeneratorModal: React.FC<GeneratorModalProps> = ({
                     {/* % de folgas no meio da semana (atualiza dinamicamente com base no final de semana) */}
                     <div className="p-3 bg-[#F4F5F7] dark:bg-[#262626] rounded-xl border border-[#E5E7EB] dark:border-[#2E2E2E] shadow-2xs">
                       <label className="block text-xs font-bold text-[#1F2937] dark:text-neutral-100 mb-0.5">
-                        % de folgas no meio da semana:
+                        Distribuição das Folgas Úteis (Terça a Quinta):
                       </label>
                       <p className="text-[11px] text-[#6B7280] dark:text-neutral-400 mb-1.5">
-                        Divisão equilibrada entre Terça/Quinta e Quarta/Sexta ({((100 - teamWeekendPercent5x2)).toFixed(teamWeekendPercent5x2 % 1 === 0 ? 0 : 1)}% restante da equipe).
+                        Ciclo contínuo de 3 semanas entre Ter/Qui e Qua/Dom ({((100 - teamWeekendPercent5x2)).toFixed(teamWeekendPercent5x2 % 1 === 0 ? 0 : 1)}% restante da equipe), nunca na Segunda ou Sexta.
                       </p>
                       <select
                         value={teamWeekendPercent5x2}
@@ -323,66 +323,55 @@ export const GeneratorModal: React.FC<GeneratorModalProps> = ({
                         className="w-full text-xs bg-white dark:bg-[#1E1E1E] border border-[#E5E7EB] dark:border-[#2E2E2E] rounded-lg px-2.5 py-1.5 font-bold text-[#1F2937] dark:text-neutral-100 focus:ring-2 focus:ring-[#E1261C] shadow-2xs"
                       >
                         <option value={teamWeekendPercent5x2}>
-                          {midweekPct} e {midweekPct} (Ter/Qui e Qua/Sex)
+                          {midweekPct} e {midweekPct} (Ter/Qui e Qua/Dom)
                         </option>
-                        <option value={50}>25% e 25% (Ter/Qui e Qua/Sex)</option>
-                        <option value={40}>30% e 30% (Ter/Qui e Qua/Sex)</option>
-                        <option value={60}>20% e 20% (Ter/Qui e Qua/Sex)</option>
+                        <option value={50}>25% e 25% (Ter/Qui e Qua/Dom)</option>
+                        <option value={40}>30% e 30% (Ter/Qui e Qua/Dom)</option>
+                        <option value={60}>20% e 20% (Ter/Qui e Qua/Dom)</option>
                       </select>
                     </div>
 
-                    {/* Estrutura do Modelo de Rodízio Quinzenal */}
+                    {/* Estrutura do Modelo de Rodízio Tri-Semanal */}
                     <div className="p-3.5 bg-[#1F2937] dark:bg-[#141414] text-white rounded-xl border border-[#2E2E2E] space-y-3 shadow-md">
                       <div className="flex items-center justify-between border-b border-white/10 pb-2">
                         <span className="text-xs font-bold text-amber-400 tracking-wider uppercase flex items-center gap-1.5">
                           <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                          ESTRUTURA DO MODELO DE RODÍZIO QUINZENAL ({teamWeekendPercent5x2}% / {midweekPct} / {midweekPct})
+                          CICLO TRI-SEMANAL ({teamWeekendPercent5x2}% / {midweekPct} / {midweekPct})
                         </span>
                         <span className="text-[10px] bg-[#E1261C] text-white px-2 py-0.5 rounded font-mono font-bold">
                           SPI 5x2
                         </span>
                       </div>
 
-                      {/* CICLO 1 */}
+                      {/* CICLO A -> B -> C */}
                       <div className="space-y-1.5">
                         <div className="text-[11px] font-bold text-amber-300 flex items-center gap-1.5">
-                          <span>📅 CICLO 1 (Semanas 1 e 2 Consecutivas)</span>
+                          <span>📅 ROTAÇÃO CONTÍNUA (Máx. 2 Folgas/Semana • Sem Seg/Sex)</span>
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[10px]">
                           <div className="bg-white/5 p-2 rounded-lg border border-white/10">
-                            <strong className="text-emerald-400 block font-bold">Grupo A ({teamWeekendPercent5x2}%)</strong>
-                            <span className="text-neutral-300 leading-snug">Folga fixa no <strong>Sábado e Domingo</strong> (Folga Dupla - FD)</span>
+                            <strong className="text-emerald-400 block font-bold">Semana A ({teamWeekendPercent5x2}%)</strong>
+                            <span className="text-neutral-300 leading-snug">Folga Duplada no <strong>Sábado e Domingo</strong> (FD)</span>
                           </div>
                           <div className="bg-white/5 p-2 rounded-lg border border-white/10">
-                            <strong className="text-sky-400 block font-bold">Grupo B ({midweekPct})</strong>
-                            <span className="text-neutral-300 leading-snug">Folga fixa na <strong>Terça e Quinta-feira</strong> (FC)</span>
+                            <strong className="text-sky-400 block font-bold">Semana B ({midweekPct})</strong>
+                            <span className="text-neutral-300 leading-snug">Folga na <strong>Terça e Quinta-feira</strong> (FG)</span>
                           </div>
                           <div className="bg-white/5 p-2 rounded-lg border border-white/10">
-                            <strong className="text-amber-300 block font-bold">Grupo C ({midweekPct})</strong>
-                            <span className="text-neutral-300 leading-snug">Folga fixa na <strong>Quarta e Sexta-feira</strong> (FC)</span>
+                            <strong className="text-amber-300 block font-bold">Semana C ({midweekPct})</strong>
+                            <span className="text-neutral-300 leading-snug">Folga na <strong>Quarta e Domingo</strong> (FG)</span>
                           </div>
                         </div>
                       </div>
 
-                      {/* CICLO 2 - A INVERSÃO */}
+                      {/* GARANTIA */}
                       <div className="space-y-1.5 pt-1 border-t border-white/10">
                         <div className="text-[11px] font-bold text-sky-300 flex items-center gap-1.5">
-                          <span>🔄 CICLO 2 - A INVERSÃO (Semanas 3 e 4 Consecutivas)</span>
+                          <span>🔄 INVERSÃO AUTOMÁTICA (A → B → C → A)</span>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[10px]">
-                          <div className="bg-white/5 p-2 rounded-lg border border-white/10">
-                            <strong className="text-emerald-400 block font-bold">Novo FDS ({teamWeekendPercent5x2}%)</strong>
-                            <span className="text-neutral-300 leading-snug">Grupo B + C: Folga no <strong>Sábado e Domingo</strong> (FD)</span>
-                          </div>
-                          <div className="bg-white/5 p-2 rounded-lg border border-white/10">
-                            <strong className="text-sky-400 block font-bold">Novo Meio 1 ({midweekPct})</strong>
-                            <span className="text-neutral-300 leading-snug">Folga na <strong>Terça e Quinta-feira</strong> (FC)</span>
-                          </div>
-                          <div className="bg-white/5 p-2 rounded-lg border border-white/10">
-                            <strong className="text-amber-300 block font-bold">Novo Meio 2 ({midweekPct})</strong>
-                            <span className="text-neutral-300 leading-snug">Folga na <strong>Quarta e Sexta-feira</strong> (FC)</span>
-                          </div>
-                        </div>
+                        <p className="text-[10px] text-neutral-300 leading-snug">
+                          Cada terço da equipe avança de semana em semana, garantindo 1–2 FDs por mês, folgas úteis apenas entre Terça e Quinta e no máximo 5 dias seguidos trabalhados.
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -623,15 +612,15 @@ export const GeneratorModal: React.FC<GeneratorModalProps> = ({
                     <ul className="space-y-1.5 text-[11px] text-[#6B7280] dark:text-neutral-300">
                       <li className="flex items-start gap-1.5">
                         <span className="text-[#166534] font-bold">•</span>
-                        <span><strong>Mínimo de 8 Folgas/Mês:</strong> Exatamente 5 TB e 2 folgas (FD ou FG) por semana, garantindo ao menos 8 folgas em meses completos.</span>
+                        <span><strong>Máximo 2 Folgas/Semana (Seg–Dom):</strong> Nunca ultrapassa 2 folgas semanais, mantendo no mínimo 8 folgas em meses completos.</span>
                       </li>
                       <li className="flex items-start gap-1.5">
                         <span className="text-[#E1261C] font-bold">•</span>
-                        <span><strong>Trava Horizontal (&le; 5 Dias):</strong> Máximo de 5 TB consecutivos (apenas TB conta como trabalho; demais siglas zeram a sequência).</span>
+                        <span><strong>Proibido Segunda e Sexta:</strong> Folgas úteis exclusivamente de Terça a Quinta e Folga Duplada (`FD`) nos finais de semana, com &le; 5 dias seguidos.</span>
                       </li>
                       <li className="flex items-start gap-1.5">
                         <span className="text-[#166534] font-bold">•</span>
-                        <span><strong>Divisão Sábado / Domingo:</strong> Atuação configurada em {weekendSplitRatio === '70_30' ? '70% Sábado / 30% Domingo' : '60% Sábado / 40% Domingo'} nos finais de semana, preservando os FDs.</span>
+                        <span><strong>Divisão Sábado / Domingo:</strong> Atuação configurada em {weekendSplitRatio === '70_30' ? '70% Sábado / 30% Domingo' : '60% Sábado / 40% Domingo'}, preservando os FDs.</span>
                       </li>
                     </ul>
                   </div>
@@ -657,11 +646,11 @@ export const GeneratorModal: React.FC<GeneratorModalProps> = ({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
                         <div className="bg-black/25 p-2.5 rounded-lg border border-white/10">
                           <strong className="text-red-300 block font-bold mb-1">Padrão A (Sábados Livres)</strong>
-                          <span className="text-neutral-300 leading-snug">Trabalha Domingo a Sexta | Folga regular fixa no Sábado.</span>
+                          <span className="text-neutral-300 leading-snug">Trabalha Domingo a Sexta | Folga regular no Sábado.</span>
                         </div>
                         <div className="bg-black/25 p-2.5 rounded-lg border border-white/10">
                           <strong className="text-red-300 block font-bold mb-1">Padrão B (Domingos Livres)</strong>
-                          <span className="text-neutral-300 leading-snug">Trabalha Segunda a Sábado | Folga regular fixa no Domingo.</span>
+                          <span className="text-neutral-300 leading-snug">Trabalha Segunda a Sábado | Folga regular no Domingo.</span>
                         </div>
                       </div>
                     </div>
@@ -677,7 +666,7 @@ export const GeneratorModal: React.FC<GeneratorModalProps> = ({
                         </div>
                         <div className="bg-black/25 p-2.5 rounded-lg border border-white/10">
                           <strong className="text-sky-300 block font-bold mb-1">Folga Compensada (FC)</strong>
-                          <span className="text-neutral-300 leading-snug">Inserida entre Segunda e Quinta para não atingir 7 dias seguidos.</span>
+                          <span className="text-neutral-300 leading-snug">Inserida apenas entre Terça e Quinta (nunca Segunda/Sexta).</span>
                         </div>
                       </div>
                     </div>
@@ -686,16 +675,16 @@ export const GeneratorModal: React.FC<GeneratorModalProps> = ({
                   <div className="p-3.5 bg-[#F4F5F7] dark:bg-[#262626] rounded-xl border border-[#E5E7EB] dark:border-[#2E2E2E] space-y-2 text-xs">
                     <span className="font-bold text-[#1F2937] dark:text-white flex items-center gap-1.5">
                       <ShieldCheck className="w-4 h-4 text-[#166534] dark:text-emerald-400" />
-                      Conformidade Legal CLT
+                      Conformidade Operacional
                     </span>
                     <ul className="space-y-1.5 text-[11px] text-[#6B7280] dark:text-neutral-300">
                       <li className="flex items-start gap-1.5">
                         <span className="text-[#166534] font-bold">•</span>
-                        <span><strong>Limite Estrito (&le; 5 Dias):</strong> Bloqueio automático para nunca ultrapassar 5 dias consecutivos trabalhados.</span>
+                        <span><strong>Limite Estrito (&le; 5 Dias):</strong> Máximo 5 dias consecutivos e no máximo 2 folgas por semana (Seg–Dom).</span>
                       </li>
                       <li className="flex items-start gap-1.5">
                         <span className="text-[#E1261C] font-bold">•</span>
-                        <span><strong>Divisão FDS:</strong> Escalonamento em {weekendSplitRatio === '70_30' ? '70% Sábado / 30% Domingo' : '60% Sábado / 40% Domingo'} com folga compensatória antes de qualquer virada.</span>
+                        <span><strong>Divisão FDS:</strong> Escalonamento em {weekendSplitRatio === '70_30' ? '70% Sábado / 30% Domingo' : '60% Sábado / 40% Domingo'}, sem folgas na Segunda ou Sexta.</span>
                       </li>
                     </ul>
                   </div>
