@@ -19,6 +19,7 @@ interface LoginModalProps {
   users: AppUser[];
   onLogin: (user: AppUser) => void;
   onUpdateUserPin: (userId: string, newPin: string) => void;
+  cloudTablesMissing?: boolean;
 }
 
 type AccessMode = 'management' | 'collaborator';
@@ -27,7 +28,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   isOpen,
   users,
   onLogin,
-  onUpdateUserPin
+  onUpdateUserPin,
+  cloudTablesMissing = false
 }) => {
   const [accessMode, setAccessMode] = useState<AccessMode>('management');
   const [useManagementCredentialInput, setUseManagementCredentialInput] = useState<boolean>(false);
@@ -73,10 +75,42 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const normalizeCredential = (val?: string | null): string =>
     (val || '')
       .trim()
+      .replace(/^@+/, '')
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/\s+/g, '');
+
+  const extractTechIdCredential = (id: string): string => {
+    if (!id.startsWith('tech__')) return '';
+    const parts = id.split('__');
+    return parts.length >= 3 ? parts.slice(2).join('__') : '';
+  };
+
+  const matchesUserCredential = (u: AppUser, rawInput: string): boolean => {
+    const strippedRaw = rawInput.trim().replace(/^@+/, '').toLowerCase();
+    const normalizedLogin = strippedRaw.replace(/\s+/g, '.');
+    const normCred = normalizeCredential(rawInput);
+    const rawNoZeros = normCred.replace(/^0+/, '');
+    if (!normCred) return false;
+
+    const uLogin = (u.login || '').trim().replace(/^@+/, '').toLowerCase();
+    const uLoginNorm = normalizeCredential(u.login);
+    const uMatNorm = normalizeCredential(u.matricula);
+    const uMatNoZeros = uMatNorm.replace(/^0+/, '');
+    const idCredNorm = normalizeCredential(extractTechIdCredential(u.id));
+    const idCredNoZeros = idCredNorm.replace(/^0+/, '');
+
+    return Boolean(
+      uLogin === strippedRaw ||
+        uLogin === normalizedLogin ||
+        (uLoginNorm && uLoginNorm === normCred) ||
+        (uMatNorm && (uMatNorm === normCred || (rawNoZeros && uMatNoZeros === rawNoZeros))) ||
+        (idCredNorm && (idCredNorm === normCred || (rawNoZeros && idCredNoZeros === rawNoZeros))) ||
+        u.id.toLowerCase() === strippedRaw ||
+        u.id.toLowerCase() === normalizedLogin
+    );
+  };
 
   const handleModeSwitch = (mode: AccessMode) => {
     setAccessMode(mode);
@@ -94,31 +128,29 @@ export const LoginModal: React.FC<LoginModalProps> = ({
 
     if (accessMode === 'management') {
       if (useManagementCredentialInput) {
-        const rawCred = loginInput.trim().toLowerCase();
-        const normCred = normalizeCredential(loginInput);
-        const rawNoZeros = normCred.replace(/^0+/, '');
+        const rawCred = loginInput.trim().replace(/^@+/, '').toLowerCase();
         if (!rawCred) {
           setErrorMsg('Informe seu Login ou número da Matrícula.');
           return;
         }
 
-        const candidates = users.filter(u => {
-          if (u.role !== 'admin' && u.role !== 'leader') return false;
-          const uLogin = (u.login || '').trim().toLowerCase();
-          const uLoginNorm = normalizeCredential(u.login);
-          const uMatNorm = normalizeCredential(u.matricula);
-          const uMatNoZeros = uMatNorm.replace(/^0+/, '');
-          return (
-            uLogin === rawCred ||
-            uLogin === rawCred.replace(/\s+/g, '.') ||
-            (uLoginNorm && uLoginNorm === normCred) ||
-            (uMatNorm && (uMatNorm === normCred || uMatNoZeros === rawNoZeros)) ||
-            u.id.toLowerCase() === rawCred
-          );
-        });
+        const candidates = users.filter(
+          u => (u.role === 'admin' || u.role === 'leader') && matchesUserCredential(u, loginInput)
+        );
 
         if (candidates.length === 0) {
-          setErrorMsg('Login ou Matrícula não encontrado. Solicite o cadastro ao Administrador.');
+          const isTechInstead = users.some(
+            u => u.role === 'technician' && !isLeadershipFuncao(u.funcao) && matchesUserCredential(u, loginInput)
+          );
+          if (isTechInstead) {
+            setErrorMsg('Este login/matrícula pertence a um Colaborador. Alterne para a aba "Acesso Colaborador" acima.');
+            return;
+          }
+          setErrorMsg(
+            cloudTablesMissing
+              ? 'Tabelas _regional_spi não encontradas no Supabase. Entre como Administrador neste navegador para inicializar a nuvem.'
+              : 'Login ou Matrícula não encontrado. Solicite o cadastro ao Administrador.'
+          );
           return;
         }
 
@@ -136,27 +168,31 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         }
       }
     } else {
-      const normalizedLogin = loginInput.trim().toLowerCase().replace(/\s+/g, '.');
-      const normCred = normalizeCredential(loginInput);
-      const rawNoZeros = normCred.replace(/^0+/, '');
-      if (!normalizedLogin) {
+      const cleanedInput = loginInput.trim().replace(/^@+/, '');
+      if (!cleanedInput) {
         setErrorMsg('Informe seu login ou matrícula de colaborador.');
         return;
       }
 
-      const candidates = users.filter(u => {
-        if (u.role !== 'technician' || isLeadershipFuncao(u.funcao)) return false;
-        const uLogin = (u.login || '').trim().toLowerCase();
-        const uMatNorm = normalizeCredential(u.matricula);
-        const uMatNoZeros = uMatNorm.replace(/^0+/, '');
-        return (
-          uLogin === normalizedLogin ||
-          (uMatNorm && (uMatNorm === normCred || uMatNoZeros === rawNoZeros)) ||
-          u.id.toLowerCase() === normalizedLogin
-        );
-      });
+      const candidates = users.filter(
+        u => u.role === 'technician' && !isLeadershipFuncao(u.funcao) && matchesUserCredential(u, loginInput)
+      );
 
       if (candidates.length === 0) {
+        const isLeaderInstead = users.some(
+          u => (u.role === 'admin' || u.role === 'leader') && matchesUserCredential(u, loginInput)
+        );
+        if (isLeaderInstead) {
+          setErrorMsg('Este usuário está cadastrado como Liderança/Admin. Alterne para "Acesso Liderança / Admin" acima.');
+          return;
+        }
+        const hasAnyCollaborator = users.some(u => u.role === 'technician');
+        if (cloudTablesMissing && !hasAnyCollaborator) {
+          setErrorMsg(
+            'Nuvem Regional SPI ainda não configurada no Supabase (tabelas *_regional_spi ausentes). Peça ao Administrador/Líder para aplicar o SQL de configuração no painel.'
+          );
+          return;
+        }
         setErrorMsg('Login ou matrícula não encontrado. Verifique os dados da planilha do seu líder.');
         return;
       }

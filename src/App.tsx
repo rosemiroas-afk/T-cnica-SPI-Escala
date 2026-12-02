@@ -49,8 +49,15 @@ import {
   resolveLinkedSupervisors,
   normalizeHierarchyText
 } from './data/defaultLeaders';
-import { Check, X, ArrowLeft, Shield, Eye, Users } from 'lucide-react';
-import { supabase, SUPABASE_TABLES } from './supabase';
+import { Check, X, ArrowLeft, Shield, Eye, Users, Database, Copy, RefreshCw, AlertTriangle } from 'lucide-react';
+import {
+  supabase,
+  SUPABASE_TABLES,
+  upsertRegionalUsers,
+  isMissingTableError,
+  REGIONAL_SPI_SETUP_SQL,
+  RegionalUserUpsertRow
+} from './supabase';
 
 const STORAGE_KEY_TECHS = 'REGIONAL_SPI_techs_v5';
 const STORAGE_KEY_PERIOD = 'REGIONAL_SPI_period_v3';
@@ -266,6 +273,10 @@ export default function App() {
   const isSavingCloudRef = useRef(false);
   const needsRemoteLegacyCleanupRef = useRef(shouldCleanRemoteLegacy);
   const recentLocalPinUpdatesRef = useRef<Map<string, { pin: string; updatedAt: number }>>(readSessionPinGuard());
+  const [missingCloudTables, setMissingCloudTables] = useState<boolean>(false);
+  const [isCloudSetupModalOpen, setIsCloudSetupModalOpen] = useState<boolean>(false);
+  const [sqlCopied, setSqlCopied] = useState<boolean>(false);
+  const [isResyncingCloud, setIsResyncingCloud] = useState<boolean>(false);
 
   // Dark Mode State (persisted to localStorage)
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -1121,277 +1132,353 @@ export default function App() {
     };
   }, [fetchBancoHoras]);
 
-  // Real-time synchronization using Supabase (mount-only to prevent login/scope changes from resetting in-progress flows)
-  useEffect(() => {
-    const fetchData = async () => {
-      const fetchStartedAt = Date.now();
-      try {
-        fetchBancoHorasRef.current();
+  // Real-time synchronization using Supabase
+  const fetchData = useCallback(async (): Promise<boolean> => {
+    const fetchStartedAt = Date.now();
+    try {
+      fetchBancoHorasRef.current();
 
-        // A. Fetch Off Requests & Atestados from solicitacoes_folga
-        const { data: folgas, error: folgasError } = await supabase.from(SUPABASE_TABLES.solicitacoes_folga).select('*');
-        if (folgas && Array.isArray(folgas) && !folgasError) {
-          const normalRequests: OffRequest[] = [];
-          const cloudAtestados: Atestado[] = [];
+      // A. Fetch Off Requests & Atestados from solicitacoes_folga
+      const { data: folgas, error: folgasError } = await supabase.from(SUPABASE_TABLES.solicitacoes_folga).select('*');
+      if (isMissingTableError(folgasError)) {
+        setMissingCloudTables(true);
+      }
+      if (folgas && Array.isArray(folgas) && !folgasError) {
+        const normalRequests: OffRequest[] = [];
+        const cloudAtestados: Atestado[] = [];
 
-          folgas.forEach((row: any) => {
-            const isAtestado = row.status === 'atestado' ||
-              (typeof row.motivo === 'string' && row.motivo.includes('atestado_medico'));
+        folgas.forEach((row: any) => {
+          const isAtestado = row.status === 'atestado' ||
+            (typeof row.motivo === 'string' && row.motivo.includes('atestado_medico'));
 
-            if (isAtestado) {
-              try {
-                const parsed = JSON.parse(row.motivo);
-                if (parsed) {
-                  cloudAtestados.push({
-                    id: String(row.id),
-                    technicianId: String(parsed.technicianId || row.id_usuario),
-                    technicianName: String(parsed.technicianName || row.nome_colaborador || ''),
-                    ddd: Number(parsed.ddd) || 13,
-                    dataAtestado: String(parsed.dataAtestado || row.data_desejada),
-                    mesReferencia: String(parsed.mesReferencia || (row.data_desejada ? row.data_desejada.substring(0, 7) : '')),
-                    diasAfastamento: Number(parsed.diasAfastamento || 1),
-                    medicoOuClinica: parsed.medicoOuClinica,
-                    cid: parsed.cid,
-                    observacoes: parsed.observacoes,
-                    fileName: parsed.fileName || 'atestado.pdf',
-                    fileType: parsed.fileType || 'application/pdf',
-                    fileData: parsed.fileData || '',
-                    fileSize: parsed.fileSize,
-                    createdAt: parsed.createdAt || row.created_at || new Date().toISOString()
-                  });
-                  return;
-                }
-              } catch (e) {
-                console.warn('Error parsing atestado from solicitacoes_folga:', e);
+          if (isAtestado) {
+            try {
+              const parsed = JSON.parse(row.motivo);
+              if (parsed) {
+                cloudAtestados.push({
+                  id: String(row.id),
+                  technicianId: String(parsed.technicianId || row.id_usuario),
+                  technicianName: String(parsed.technicianName || row.nome_colaborador || ''),
+                  ddd: Number(parsed.ddd) || 13,
+                  dataAtestado: String(parsed.dataAtestado || row.data_desejada),
+                  mesReferencia: String(parsed.mesReferencia || (row.data_desejada ? row.data_desejada.substring(0, 7) : '')),
+                  diasAfastamento: Number(parsed.diasAfastamento || 1),
+                  medicoOuClinica: parsed.medicoOuClinica,
+                  cid: parsed.cid,
+                  observacoes: parsed.observacoes,
+                  fileName: parsed.fileName || 'atestado.pdf',
+                  fileType: parsed.fileType || 'application/pdf',
+                  fileData: parsed.fileData || '',
+                  fileSize: parsed.fileSize,
+                  createdAt: parsed.createdAt || row.created_at || new Date().toISOString()
+                });
+                return;
               }
+            } catch (e) {
+              console.warn('Error parsing atestado from solicitacoes_folga:', e);
             }
-            normalRequests.push(normalizeFolga(row));
-          });
+          }
+          normalRequests.push(normalizeFolga(row));
+        });
 
-          setOffRequests(normalRequests);
+        setOffRequests(normalRequests);
 
-          setAtestados(() => {
-            const uniqueMap = new Map<string, Atestado>();
-            cloudAtestados.forEach(att => {
-              const uniqueKey = `${att.technicianId}__${att.dataAtestado}__${att.fileName}`;
-              if (!uniqueMap.has(att.id) && !uniqueMap.has(uniqueKey)) {
-                uniqueMap.set(att.id, att);
-                uniqueMap.set(uniqueKey, att);
-              }
-            });
-            return Array.from(new Set(uniqueMap.values())).sort((a, b) =>
-              (b.createdAt || b.dataAtestado).localeCompare(a.createdAt || a.dataAtestado)
-            );
+        setAtestados(() => {
+          const uniqueMap = new Map<string, Atestado>();
+          cloudAtestados.forEach(att => {
+            const uniqueKey = `${att.technicianId}__${att.dataAtestado}__${att.fileName}`;
+            if (!uniqueMap.has(att.id) && !uniqueMap.has(uniqueKey)) {
+              uniqueMap.set(att.id, att);
+              uniqueMap.set(uniqueKey, att);
+            }
           });
+          return Array.from(new Set(uniqueMap.values())).sort((a, b) =>
+            (b.createdAt || b.dataAtestado).localeCompare(a.createdAt || a.dataAtestado)
+          );
+        });
+      }
+
+      // B. Fetch Users from usuarios (preserve Master Admin, Registered Leaders & scoped Technicians)
+      const { data: usersData, error: usersError } = await supabase.from(SUPABASE_TABLES.usuarios).select('*');
+      const recoveredRemoteTechs: Technician[] = [];
+
+      if (usersError) {
+        if (isMissingTableError(usersError)) {
+          setMissingCloudTables(true);
         }
+        return false;
+      }
 
-        // B. Fetch Users from usuarios (preserve Master Admin, Pre-registered Leaders & scoped Technicians; NO hardcoded collaborators!)
-        const { data: usersData, error: usersError } = await supabase.from(SUPABASE_TABLES.usuarios).select('*');
-        const recoveredRemoteTechs: Technician[] = [];
+      setMissingCloudTables(false);
 
-        if (usersData && Array.isArray(usersData) && !usersError) {
-          const deletedSet = new Set<string>(deletedLeaderIdsRef.current);
+      if (usersData && Array.isArray(usersData)) {
+        const deletedSet = new Set<string>(deletedLeaderIdsRef.current);
 
-          const adminRow = usersData.find((r: any) => r?.id === 'admin');
-          if (!adminRow || adminRow.nome !== ADMIN_USER.name || String(adminRow.pin) !== ADMIN_USER.pin) {
-            supabase.from(SUPABASE_TABLES.usuarios).upsert({
+        const adminRow = usersData.find((r: any) => r?.id === 'admin');
+        if (!adminRow || adminRow.nome !== ADMIN_USER.name || String(adminRow.pin) !== ADMIN_USER.pin) {
+          upsertRegionalUsers([
+            {
               id: 'admin',
               nome: ADMIN_USER.name,
               role: 'admin',
               pin: ADMIN_USER.pin,
-              primeiro_acesso: false
-            }).then();
-          }
-
-          // One-time cleanup of legacy pre-seeded leaders/techs in Supabase (without touching new Admin-registered leaders)
-          const isLegacyRowId = (rowId: string): boolean => {
-            if (LEGACY_DEFAULT_LEADER_IDS.has(rowId)) return true;
-            const lid = extractLeaderIdFromTechId(rowId);
-            return Boolean(lid && LEGACY_DEFAULT_LEADER_IDS.has(lid));
-          };
-
-          if (needsRemoteLegacyCleanupRef.current) {
-            needsRemoteLegacyCleanupRef.current = false;
-            const legacyRowsToDelete = usersData
-              .map((r: any) => String(r?.id || ''))
-              .filter(id => id && isLegacyRowId(id));
-            if (legacyRowsToDelete.length > 0) {
-              supabase.from(SUPABASE_TABLES.usuarios).delete().in('id', legacyRowsToDelete).then();
-              supabase.from(SUPABASE_TABLES.escalas).delete().in('id_usuario', legacyRowsToDelete).then();
+              primeiro_acesso: false,
+              login: ADMIN_USER.login,
+              funcao: ADMIN_USER.funcao,
+              active: true
             }
+          ]);
+        }
+
+        // One-time cleanup of legacy pre-seeded leaders/techs in Supabase (without touching new Admin-registered leaders)
+        const isLegacyRowId = (rowId: string): boolean => {
+          if (LEGACY_DEFAULT_LEADER_IDS.has(rowId)) return true;
+          const lid = extractLeaderIdFromTechId(rowId);
+          return Boolean(lid && LEGACY_DEFAULT_LEADER_IDS.has(lid));
+        };
+
+        if (needsRemoteLegacyCleanupRef.current) {
+          needsRemoteLegacyCleanupRef.current = false;
+          const legacyRowsToDelete = usersData
+            .map((r: any) => String(r?.id || ''))
+            .filter(id => id && isLegacyRowId(id));
+          if (legacyRowsToDelete.length > 0) {
+            supabase.from(SUPABASE_TABLES.usuarios).delete().in('id', legacyRowsToDelete).then();
+            supabase.from(SUPABASE_TABLES.escalas).delete().in('id_usuario', legacyRowsToDelete).then();
           }
+        }
 
-          setUsers(prev => {
-            const combinedMap = new Map<string, AppUser>(prev.map(u => [u.id, u]));
+        const remoteTechsByLeader = new Set<string>();
+        usersData.forEach((row: any) => {
+          const rowId = String(row?.id || '');
+          const isTech = row?.role === 'tecnico' || row?.role === 'technician' || rowId.startsWith('tech__');
+          if (isTech) {
+            const lid = row?.leader_id || extractLeaderIdFromTechId(rowId);
+            if (lid) remoteTechsByLeader.add(lid);
+          }
+        });
 
-            usersData.forEach((row: any) => {
-              if (!row || !row.id) return;
-              const rowId = String(row.id);
-              if (rowId === 'admin') {
-                combinedMap.set('admin', { ...ADMIN_USER });
-                return;
-              }
-              if (row.role === 'viewer' || deletedSet.has(rowId) || isLegacyRowId(rowId)) {
-                return; // Skip legacy viewer, deleted leaders, or removed pre-seeded legacy leaders
-              }
+        setUsers(prev => {
+          const combinedMap = new Map<string, AppUser>(prev.map(u => [u.id, u]));
 
-              const existing = combinedMap.get(rowId);
-              const defaultSeed = DEFAULT_LEADER_MAP[rowId];
-              const isLeaderRow = row.role === 'leader' || rowId.startsWith('leader_');
-              const isTechRow = row.role === 'tecnico' || row.role === 'technician' || rowId.startsWith('tech__');
+          usersData.forEach((row: any) => {
+            if (!row || !row.id) return;
+            const rowId = String(row.id);
+            if (rowId === 'admin') {
+              combinedMap.set('admin', { ...ADMIN_USER });
+              return;
+            }
+            if (row.role === 'viewer' || deletedSet.has(rowId) || isLegacyRowId(rowId)) {
+              return;
+            }
 
-              const localPinEntry = recentLocalPinUpdatesRef.current.get(rowId);
-              const preserveLocalPin = Boolean(
-                localPinEntry &&
-                  (localPinEntry.updatedAt >= fetchStartedAt ||
-                    (Date.now() - localPinEntry.updatedAt < PIN_GUARD_TTL_MS &&
-                      (String(row.pin || '') !== localPinEntry.pin || row.primeiro_acesso !== false)))
-              );
+            const existing = combinedMap.get(rowId);
+            const defaultSeed = DEFAULT_LEADER_MAP[rowId];
+            const isLeaderRow = row.role === 'leader' || rowId.startsWith('leader_');
+            const isTechRow = row.role === 'tecnico' || row.role === 'technician' || rowId.startsWith('tech__');
 
-              if (isLeaderRow) {
-                const recoveredLogin = existing?.login || defaultSeed?.login || rowId.replace(/^leader_/, '');
-                const pinVal = preserveLocalPin ? localPinEntry!.pin : String(row.pin || existing?.pin || '1234');
-                const primeiroAcesso = preserveLocalPin
-                  ? false
-                  : row.primeiro_acesso !== undefined
-                  ? Boolean(row.primeiro_acesso)
-                  : (existing?.primeiro_acesso ?? pinVal === '1234');
+            const localPinEntry = recentLocalPinUpdatesRef.current.get(rowId);
+            const preserveLocalPin = Boolean(
+              localPinEntry &&
+                (localPinEntry.updatedAt >= fetchStartedAt ||
+                  (Date.now() - localPinEntry.updatedAt < PIN_GUARD_TTL_MS &&
+                    (String(row.pin || '') !== localPinEntry.pin || row.primeiro_acesso !== false)))
+            );
+
+            if (isLeaderRow) {
+              const recoveredLogin =
+                row.login || existing?.login || defaultSeed?.login || rowId.replace(/^leader_/, '');
+              const pinVal = preserveLocalPin ? localPinEntry!.pin : String(row.pin || existing?.pin || '1234');
+              const primeiroAcesso = preserveLocalPin
+                ? false
+                : row.primeiro_acesso !== undefined
+                ? Boolean(row.primeiro_acesso)
+                : (existing?.primeiro_acesso ?? pinVal === '1234');
+              combinedMap.set(rowId, {
+                ...existing,
+                id: rowId,
+                name: row.nome || row.name || existing?.name || defaultSeed?.name || recoveredLogin,
+                funcao: row.funcao || existing?.funcao || defaultSeed?.funcao || 'LÍDER',
+                login: recoveredLogin,
+                matricula: row.matricula || existing?.matricula,
+                phone: row.telefone || row.phone || existing?.phone,
+                ddd: row.ddd ? Number(row.ddd) : existing?.ddd,
+                role: 'leader',
+                pin: pinVal,
+                defaultPin: existing?.defaultPin || defaultSeed?.defaultPin || '1234',
+                primeiro_acesso: primeiroAcesso,
+                isFirstLogin: primeiroAcesso,
+                hasImportedTeam:
+                  existing?.hasImportedTeam ||
+                  remoteTechsByLeader.has(rowId) ||
+                  allTechnicians.some(t => t.leaderId === rowId),
+                active: row.active !== undefined ? Boolean(row.active) : (existing?.active ?? true)
+              });
+            } else if (isTechRow && (existing || rowId.startsWith('tech__') || row.leader_id || row.matricula || row.login)) {
+              const leaderId = row.leader_id || existing?.leaderId || extractLeaderIdFromTechId(rowId);
+              const extractedIdCred = rowId.startsWith('tech__') ? rowId.split('__').slice(2).join('__') : '';
+              const pinVal = preserveLocalPin ? localPinEntry!.pin : String(row.pin || existing?.pin || '1234');
+              const primeiroAcesso = preserveLocalPin
+                ? false
+                : row.primeiro_acesso !== undefined
+                ? Boolean(row.primeiro_acesso)
+                : (pinVal === '1234');
+              const techName = row.nome || row.name || existing?.name || 'Colaborador';
+              const techLogin =
+                row.login ||
+                existing?.login ||
+                (extractedIdCred && !/^\d+$/.test(extractedIdCred) ? extractedIdCred : '') ||
+                makeSlug(techName || rowId).replace(/_/g, '.');
+              const techMatricula =
+                row.matricula ||
+                existing?.matricula ||
+                (/^\d+$/.test(extractedIdCred) ? extractedIdCred : '');
+              const techFuncao = row.funcao || existing?.funcao || 'Técnico remoto';
+              const techPhone = row.telefone || row.phone || existing?.phone;
+              const techDdd = row.ddd ? Number(row.ddd) : existing?.ddd || 13;
+              const techActive = row.active !== undefined ? Boolean(row.active) : existing?.active !== false;
+
+              if (!isLeadershipFuncao(techFuncao)) {
                 combinedMap.set(rowId, {
                   ...existing,
                   id: rowId,
-                  name: row.nome || row.name || existing?.name || defaultSeed?.name || recoveredLogin,
-                  funcao: existing?.funcao || defaultSeed?.funcao || 'LÍDER',
-                  login: recoveredLogin,
-                  matricula: existing?.matricula,
-                  phone: existing?.phone,
-                  ddd: existing?.ddd,
-                  role: 'leader',
+                  name: techName,
+                  login: techLogin,
+                  role: 'technician',
                   pin: pinVal,
-                  defaultPin: existing?.defaultPin || defaultSeed?.defaultPin || '1234',
                   primeiro_acesso: primeiroAcesso,
                   isFirstLogin: primeiroAcesso,
-                  hasImportedTeam: existing?.hasImportedTeam ?? allTechnicians.some(t => t.leaderId === rowId),
-                  active: existing?.active ?? true
+                  technicianId: rowId,
+                  leaderId,
+                  funcao: techFuncao,
+                  matricula: techMatricula || undefined,
+                  phone: techPhone,
+                  ddd: techDdd,
+                  active: techActive
                 });
-              } else if (isTechRow && (existing || rowId.startsWith('tech__'))) {
-                const leaderId = existing?.leaderId || extractLeaderIdFromTechId(rowId);
-                const pinVal = preserveLocalPin ? localPinEntry!.pin : String(row.pin || existing?.pin || '1234');
-                const primeiroAcesso = preserveLocalPin
-                  ? false
-                  : row.primeiro_acesso !== undefined
-                  ? Boolean(row.primeiro_acesso)
-                  : (pinVal === '1234');
-                const techName = row.nome || row.name || existing?.name || 'Colaborador';
-                const techLogin = existing?.login || makeSlug(techName || rowId).replace(/_/g, '.');
-                if (!isLeadershipFuncao(existing?.funcao)) {
-                  combinedMap.set(rowId, {
-                    ...existing,
-                    id: rowId,
-                    name: techName,
-                    login: techLogin,
-                    role: 'technician',
-                    pin: pinVal,
-                    primeiro_acesso: primeiroAcesso,
-                    isFirstLogin: primeiroAcesso,
-                    technicianId: rowId,
-                    leaderId,
-                    matricula: existing?.matricula,
-                    phone: existing?.phone,
-                    ddd: existing?.ddd
-                  });
-                }
-                if (leaderId && !deletedSet.has(leaderId) && !LEGACY_DEFAULT_LEADER_IDS.has(leaderId)) {
-                  recoveredRemoteTechs.push({
-                    id: rowId,
-                    leaderId,
-                    name: techName,
-                    funcao: existing?.funcao || 'Colaborador',
-                    login: techLogin,
-                    matricula: existing?.matricula || '',
-                    phone: existing?.phone,
-                    ddd: existing?.ddd || 13,
-                    active: existing?.active !== false,
-                    shiftHours: '08:00 AS 16:20'
-                  });
-                }
               }
-            });
-
-            combinedMap.set('admin', { ...ADMIN_USER });
-            return Array.from(combinedMap.values());
+              if (leaderId && !deletedSet.has(leaderId) && !LEGACY_DEFAULT_LEADER_IDS.has(leaderId)) {
+                recoveredRemoteTechs.push({
+                  id: rowId,
+                  leaderId,
+                  name: techName,
+                  funcao: techFuncao,
+                  login: techLogin,
+                  matricula: techMatricula,
+                  phone: techPhone,
+                  ddd: techDdd,
+                  active: techActive,
+                  shiftHours: row.shift_hours || '08:00 AS 16:20'
+                });
+              }
+            }
           });
-        }
 
-        // C. Fetch Schedule Shifts from escalas (only >= 2026-11)
-        const { data: escalasData, error: escalasError } = await supabase
-          .from(SUPABASE_TABLES.escalas)
-          .select('*')
-          .order('updated_at', { ascending: false });
+          combinedMap.set('admin', { ...ADMIN_USER });
+          return Array.from(combinedMap.values());
+        });
+      }
 
-        const recoveredHoursByTechId = new Map<string, string>();
-        if (escalasData && Array.isArray(escalasData) && escalasData.length > 0 && !escalasError) {
-          setSchedules(prev => {
-            const next: Record<string, TechnicianSchedule> = { ...prev };
-            let detectedRegime: '6x1' | '5x2' | undefined;
-            const seenTechDates = new Set<string>();
+      // C. Fetch Schedule Shifts from escalas (only >= 2026-11)
+      const { data: escalasData, error: escalasError } = await supabase
+        .from(SUPABASE_TABLES.escalas)
+        .select('*')
+        .order('updated_at', { ascending: false });
 
-            escalasData.forEach((row: any) => {
-              const techId = row.id_usuario;
-              const date = row.data;
-              if (!date || date.slice(0, 7) < '2026-11' || !techId) return;
+      if (isMissingTableError(escalasError)) {
+        setMissingCloudTables(true);
+      }
 
-              if (row.horario && !recoveredHoursByTechId.has(techId)) {
-                recoveredHoursByTechId.set(techId, String(row.horario));
-              }
+      const recoveredHoursByTechId = new Map<string, string>();
+      if (escalasData && Array.isArray(escalasData) && escalasData.length > 0 && !escalasError) {
+        setSchedules(prev => {
+          const next: Record<string, TechnicianSchedule> = { ...prev };
+          let detectedRegime: '6x1' | '5x2' | undefined;
+          const seenTechDates = new Set<string>();
 
-              const key = `${techId}__${date}`;
-              if (seenTechDates.has(key)) return;
-              seenTechDates.add(key);
+          escalasData.forEach((row: any) => {
+            const techId = row.id_usuario;
+            const date = row.data;
+            if (!date || date.slice(0, 7) < '2026-11' || !techId) return;
 
-              const rawShift = row.legenda_dia || 'TB';
-              const shift: ShiftType = rawShift === 'T' ? 'TB' : rawShift === 'F' ? 'FG' : rawShift;
-
-              if (row.tipo_escala === '6x1' || row.tipo_escala === '5x2') {
-                detectedRegime = row.tipo_escala;
-              }
-
-              if (!next[techId]) {
-                next[techId] = { technicianId: techId, days: {} };
-              }
-              next[techId].days[date] = {
-                date,
-                shift,
-                manualOverride: false,
-                notes: row.horario || undefined
-              };
-            });
-
-            if (detectedRegime) {
-              setPeriod(p => ({ ...p, regime: detectedRegime }));
+            if (row.horario && !recoveredHoursByTechId.has(techId)) {
+              recoveredHoursByTechId.set(techId, String(row.horario));
             }
 
-            return next;
-          });
-        }
+            const key = `${techId}__${date}`;
+            if (seenTechDates.has(key)) return;
+            seenTechDates.add(key);
 
-        if (recoveredRemoteTechs.length > 0) {
-          setAllTechnicians(prev => {
-            const existingMap = new Map(prev.map(t => [t.id, t]));
-            let changed = false;
-            recoveredRemoteTechs.forEach(rt => {
-              const shiftHours = recoveredHoursByTechId.get(rt.id) || rt.shiftHours;
-              if (!existingMap.has(rt.id)) {
-                existingMap.set(rt.id, { ...rt, shiftHours });
-                changed = true;
-              }
-            });
-            return changed ? Array.from(existingMap.values()).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')) : prev;
+            const rawShift = row.legenda_dia || 'TB';
+            const shift: ShiftType = rawShift === 'T' ? 'TB' : rawShift === 'F' ? 'FG' : rawShift;
+
+            if (row.tipo_escala === '6x1' || row.tipo_escala === '5x2') {
+              detectedRegime = row.tipo_escala;
+            }
+
+            if (!next[techId]) {
+              next[techId] = { technicianId: techId, days: {} };
+            }
+            next[techId].days[date] = {
+              date,
+              shift,
+              manualOverride: false,
+              notes: row.horario || undefined
+            };
           });
-        }
-      } catch (err) {
-        console.error('Error fetching initial data from Supabase:', err);
+
+          if (detectedRegime) {
+            setPeriod(p => ({ ...p, regime: detectedRegime }));
+          }
+
+          return next;
+        });
       }
-    };
+
+      if (recoveredRemoteTechs.length > 0) {
+        setAllTechnicians(prev => {
+          const existingMap = new Map(prev.map(t => [t.id, t]));
+          let changed = false;
+          recoveredRemoteTechs.forEach(rt => {
+            const existingTech = existingMap.get(rt.id);
+            const shiftHours = recoveredHoursByTechId.get(rt.id) || rt.shiftHours || existingTech?.shiftHours;
+            if (!existingTech) {
+              existingMap.set(rt.id, { ...rt, shiftHours });
+              changed = true;
+            } else if (
+              (rt.login && rt.login !== existingTech.login) ||
+              (rt.matricula && rt.matricula !== existingTech.matricula) ||
+              (rt.name && rt.name !== existingTech.name) ||
+              (rt.phone && rt.phone !== existingTech.phone) ||
+              (rt.funcao && rt.funcao !== existingTech.funcao) ||
+              rt.ddd !== existingTech.ddd ||
+              rt.active !== existingTech.active
+            ) {
+              existingMap.set(rt.id, {
+                ...existingTech,
+                name: rt.name || existingTech.name,
+                login: rt.login || existingTech.login,
+                matricula: rt.matricula || existingTech.matricula,
+                funcao: rt.funcao || existingTech.funcao,
+                phone: rt.phone || existingTech.phone,
+                ddd: rt.ddd || existingTech.ddd,
+                active: rt.active,
+                shiftHours
+              });
+              changed = true;
+            }
+          });
+          return changed ? Array.from(existingMap.values()).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')) : prev;
+        });
+      }
+      return true;
+    } catch (err) {
+      console.error('Error fetching initial data from Supabase:', err);
+      return false;
+    }
+  }, [normalizeFolga]);
+
+  useEffect(() => {
     fetchData();
 
     const channel = supabase.channel('realtime_sync_regional_spi')
@@ -1510,19 +1597,48 @@ export default function App() {
               Date.now() - localPinEntry.updatedAt < PIN_GUARD_TTL_MS &&
               (String(row.pin || '') !== localPinEntry.pin || row.primeiro_acesso !== false)
           );
-          setUsers(prev =>
-            prev.map(u =>
+          const isLeaderRow = row.role === 'leader' || rowId.startsWith('leader_');
+          const leaderId = row.leader_id || extractLeaderIdFromTechId(rowId);
+
+          setUsers(prev => {
+            const exists = prev.some(u => u.id === rowId);
+            if (!exists) {
+              const newUser: AppUser = {
+                id: rowId,
+                name: row.nome || row.name || 'Colaborador',
+                login: row.login || rowId.replace(/^leader_/, ''),
+                matricula: row.matricula || undefined,
+                funcao: row.funcao || (isLeaderRow ? 'LÍDER' : 'Técnico remoto'),
+                phone: row.telefone || row.phone || undefined,
+                ddd: row.ddd ? Number(row.ddd) : 13,
+                role: isLeaderRow ? 'leader' : 'technician',
+                leaderId: isLeaderRow ? undefined : leaderId,
+                technicianId: isLeaderRow ? undefined : rowId,
+                pin: preserveLocalPin ? localPinEntry!.pin : String(row.pin || '1234'),
+                primeiro_acesso: preserveLocalPin ? false : (row.primeiro_acesso ?? true),
+                isFirstLogin: preserveLocalPin ? false : (row.primeiro_acesso ?? true),
+                active: row.active !== undefined ? Boolean(row.active) : true
+              };
+              return [...prev, newUser];
+            }
+            return prev.map(u =>
               u.id === rowId
                 ? {
                     ...u,
                     name: row.nome || row.name || u.name,
+                    login: row.login || u.login,
+                    matricula: row.matricula || u.matricula,
+                    funcao: row.funcao || u.funcao,
+                    phone: row.telefone || row.phone || u.phone,
+                    ddd: row.ddd ? Number(row.ddd) : u.ddd,
+                    active: row.active !== undefined ? Boolean(row.active) : u.active,
                     pin: preserveLocalPin ? localPinEntry!.pin : String(row.pin || u.pin),
                     primeiro_acesso: preserveLocalPin ? false : (row.primeiro_acesso ?? false),
                     isFirstLogin: preserveLocalPin ? false : (row.primeiro_acesso ?? false)
                   }
                 : u
-            )
-          );
+            );
+          });
         }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: SUPABASE_TABLES.banco_horas }, () => {
@@ -1533,7 +1649,7 @@ export default function App() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [normalizeFolga]);
+  }, [fetchData, normalizeFolga]);
 
   // Leader Pending Requests Alert Modal
   const [isLeaderAlertOpen, setIsLeaderAlertOpen] = useState<boolean>(false);
@@ -1672,27 +1788,28 @@ export default function App() {
       return curr;
     });
 
-    supabase
-      .from(SUPABASE_TABLES.usuarios)
-      .upsert({
+    upsertRegionalUsers([
+      {
         id: userId,
         nome: targetUser?.name || 'Usuário',
         role: targetUser?.role === 'technician' ? 'tecnico' : (targetUser?.role || 'leader'),
         pin: newPin,
-        primeiro_acesso: false
-      })
-      .then(({ error }) => {
-        if (error) {
-          console.error('Failed to upsert PIN in Supabase, falling back to update:', error);
-          supabase
-            .from(SUPABASE_TABLES.usuarios)
-            .update({ pin: newPin, primeiro_acesso: false })
-            .eq('id', userId)
-            .then(({ error: updErr }) => {
-              if (updErr) console.error('Failed fallback update PIN in Supabase:', updErr);
-            });
-        }
-      });
+        primeiro_acesso: false,
+        login: targetUser?.login || null,
+        matricula: targetUser?.matricula || null,
+        funcao: targetUser?.funcao || null,
+        ddd: targetUser?.ddd || null,
+        telefone: targetUser?.phone || null,
+        leader_id: targetUser?.leaderId || null,
+        active: targetUser?.active !== false
+      }
+    ]).then(res => {
+      if (res.missingTable) {
+        setMissingCloudTables(true);
+      } else if (!res.ok) {
+        console.error('Failed to upsert PIN in Supabase:', res.error);
+      }
+    });
   }, []);
 
   // ADM: Create Leader
@@ -1763,18 +1880,24 @@ export default function App() {
       setDeletedLeaderIds(prev => prev.filter(id => id !== leaderId));
       setUsers(prev => [...prev, newLeader]);
 
-      supabase
-        .from(SUPABASE_TABLES.usuarios)
-        .upsert({
+      upsertRegionalUsers([
+        {
           id: newLeader.id,
           nome: newLeader.name,
           role: 'leader',
           pin: newLeader.pin,
-          primeiro_acesso: true
-        })
-        .then(({ error }) => {
-          if (error) console.warn('Erro ao salvar Líder no Supabase:', error);
-        });
+          primeiro_acesso: true,
+          login: newLeader.login || null,
+          matricula: newLeader.matricula || null,
+          funcao: newLeader.funcao || 'LÍDER',
+          ddd: newLeader.ddd || 13,
+          telefone: newLeader.phone || null,
+          active: true
+        }
+      ]).then(res => {
+        if (res.missingTable) setMissingCloudTables(true);
+        else if (!res.ok) console.warn('Erro ao salvar Líder no Supabase:', res.error);
+      });
 
       showToast(`Líder "${newLeader.name}" cadastrado com sucesso!`);
       return { ok: true };
@@ -1860,18 +1983,24 @@ export default function App() {
       setDeletedLeaderIds(prev => prev.filter(id => id !== leaderId));
       setUsers(prev => [...prev, newLeader]);
 
-      supabase
-        .from(SUPABASE_TABLES.usuarios)
-        .upsert({
+      upsertRegionalUsers([
+        {
           id: newLeader.id,
           nome: newLeader.name,
           role: 'leader',
           pin: newLeader.pin,
-          primeiro_acesso: true
-        })
-        .then(({ error }) => {
-          if (error) console.warn('Erro ao salvar Líder no Supabase:', error);
-        });
+          primeiro_acesso: true,
+          login: newLeader.login || null,
+          matricula: newLeader.matricula || null,
+          funcao: newLeader.funcao || 'Supervisor',
+          ddd: newLeader.ddd || 13,
+          telefone: newLeader.phone || null,
+          active: true
+        }
+      ]).then(res => {
+        if (res.missingTable) setMissingCloudTables(true);
+        else if (!res.ok) console.warn('Erro ao salvar Líder no Supabase:', res.error);
+      });
 
       if (linkToCoordinatorId) {
         const coordUser = users.find(u => u.id === linkToCoordinatorId);
@@ -1964,13 +2093,25 @@ export default function App() {
         prev.map(t => (t.leaderId === leaderId ? { ...t, leaderLogin: cleanLogin } : t))
       );
 
-      supabase
-        .from(SUPABASE_TABLES.usuarios)
-        .update({ nome: name.trim() })
-        .eq('id', leaderId)
-        .then(({ error }) => {
-          if (error) console.warn('Erro ao atualizar Líder no Supabase:', error);
-        });
+      const existingLeader = users.find(u => u.id === leaderId);
+      upsertRegionalUsers([
+        {
+          id: leaderId,
+          nome: name.trim(),
+          role: 'leader',
+          pin: existingLeader?.pin || '1234',
+          primeiro_acesso: existingLeader?.primeiro_acesso ?? true,
+          login: cleanLogin,
+          matricula: cleanMatricula !== undefined ? cleanMatricula : existingLeader?.matricula || null,
+          funcao: funcao?.trim() || existingLeader?.funcao || 'LÍDER',
+          ddd: phoneParsed?.valid ? phoneParsed.ddd : existingLeader?.ddd || 13,
+          telefone: phone !== undefined ? (phoneParsed?.valid ? phoneParsed.formatted : phone.trim()) : existingLeader?.phone || null,
+          active: existingLeader?.active !== false
+        }
+      ]).then(res => {
+        if (res.missingTable) setMissingCloudTables(true);
+        else if (!res.ok) console.warn('Erro ao atualizar Líder no Supabase:', res.error);
+      });
 
       showToast('Dados do Líder atualizados!');
       return { ok: true };
@@ -2168,7 +2309,7 @@ export default function App() {
 
       // Upsert non-leadership collaborator accounts + auto-created leadership accounts to Supabase usuarios
       const existingUserMap = new Map<string, AppUser>(users.map(u => [u.id, u]));
-      const techUserRows = sortedNewTeam
+      const techUserRows: RegionalUserUpsertRow[] = sortedNewTeam
         .filter(t => !isLeadershipFuncao(t.funcao))
         .map(t => {
           const prevUser = existingUserMap.get(t.id);
@@ -2177,22 +2318,40 @@ export default function App() {
             nome: t.name,
             role: 'tecnico',
             pin: prevUser?.pin || '1234',
-            primeiro_acesso: prevUser?.primeiro_acesso ?? true
+            primeiro_acesso: prevUser?.primeiro_acesso ?? true,
+            login: t.login || null,
+            matricula: t.matricula || null,
+            funcao: t.funcao || 'Técnico remoto',
+            ddd: t.ddd || 13,
+            telefone: t.phone || null,
+            leader_id: t.leaderId || leaderId,
+            active: t.active !== false,
+            shift_hours: t.shiftHours || null
           };
         });
 
-      const autoLeaderRows = autoCreatedLeaders.map(l => ({
+      const autoLeaderRows: RegionalUserUpsertRow[] = autoCreatedLeaders.map(l => ({
         id: l.id,
         nome: l.name,
         role: 'leader',
         pin: '1234',
-        primeiro_acesso: true
+        primeiro_acesso: true,
+        login: l.login || null,
+        matricula: l.matricula || null,
+        funcao: l.funcao || 'Supervisor',
+        ddd: l.ddd || 13,
+        telefone: l.phone || null,
+        active: true
       }));
 
       const supabaseUserUpserts = [...techUserRows, ...autoLeaderRows];
       if (supabaseUserUpserts.length > 0) {
-        supabase.from(SUPABASE_TABLES.usuarios).upsert(supabaseUserUpserts).then(({ error }) => {
-          if (error) console.warn('Erro ao sincronizar equipe CSV com Supabase:', error);
+        upsertRegionalUsers(supabaseUserUpserts).then(res => {
+          if (res.missingTable) {
+            setMissingCloudTables(true);
+          } else if (!res.ok) {
+            console.warn('Erro ao sincronizar equipe CSV com Supabase:', res.error);
+          }
         });
       }
 
@@ -2828,22 +2987,33 @@ export default function App() {
           for (let i = 0; i < rows.length; i += 100) {
             const chunk = rows.slice(i, i + 100);
             const { error } = await supabase.from(SUPABASE_TABLES.escalas).insert(chunk);
-            if (error) console.error('Error inserting chunk into escalas:', error);
+            if (error) {
+              if (isMissingTableError(error)) setMissingCloudTables(true);
+              console.error('Error inserting chunk into escalas:', error);
+            }
           }
         }
 
         if (usersList && usersList.length > 0) {
-          const userRows = usersList
+          const userRows: RegionalUserUpsertRow[] = usersList
             .filter(u => u.id !== 'admin')
             .map(u => ({
               id: u.id,
               nome: u.name,
               role: u.role === 'technician' ? 'tecnico' : u.role,
               pin: u.pin,
-              primeiro_acesso: u.primeiro_acesso ?? u.isFirstLogin ?? false
+              primeiro_acesso: u.primeiro_acesso ?? u.isFirstLogin ?? false,
+              login: u.login || null,
+              matricula: u.matricula || null,
+              funcao: u.funcao || null,
+              ddd: u.ddd || null,
+              telefone: u.phone || null,
+              leader_id: u.leaderId || null,
+              active: u.active !== false
             }));
           if (userRows.length > 0) {
-            await supabase.from(SUPABASE_TABLES.usuarios).upsert(userRows);
+            const res = await upsertRegionalUsers(userRows);
+            if (res.missingTable) setMissingCloudTables(true);
           }
         }
       } catch (err) {
@@ -2961,11 +3131,120 @@ export default function App() {
     }
   }, [visibleTechnicians, visibleSchedules, period.regime, users, activeLeaderIds, saveSchedulesToCloud, showToast]);
 
+  // Manual resync of all local leaders, technicians & schedules to Supabase
+  const handleResyncAllToCloud = useCallback(async () => {
+    setIsResyncingCloud(true);
+    try {
+      const existingUserMap = new Map<string, AppUser>(usersRef.current.map(u => [u.id, u]));
+      const leaderRows: RegionalUserUpsertRow[] = usersRef.current
+        .filter(u => u.role === 'leader')
+        .map(u => ({
+          id: u.id,
+          nome: u.name,
+          role: 'leader',
+          pin: u.pin || '1234',
+          primeiro_acesso: u.primeiro_acesso ?? u.isFirstLogin ?? true,
+          login: u.login || null,
+          matricula: u.matricula || null,
+          funcao: u.funcao || 'LÍDER',
+          ddd: u.ddd || 13,
+          telefone: u.phone || null,
+          active: u.active !== false
+        }));
+
+      const techRows: RegionalUserUpsertRow[] = allTechnicians
+        .filter(t => !isLeadershipFuncao(t.funcao))
+        .map(t => {
+          const u = existingUserMap.get(t.id);
+          return {
+            id: t.id,
+            nome: t.name,
+            role: 'tecnico',
+            pin: u?.pin || '1234',
+            primeiro_acesso: u?.primeiro_acesso ?? u?.isFirstLogin ?? true,
+            login: t.login || null,
+            matricula: t.matricula || null,
+            funcao: t.funcao || 'Técnico remoto',
+            ddd: t.ddd || 13,
+            telefone: t.phone || null,
+            leader_id: t.leaderId || null,
+            active: t.active !== false,
+            shift_hours: t.shiftHours || null
+          };
+        });
+
+      const res = await upsertRegionalUsers([
+        {
+          id: 'admin',
+          nome: ADMIN_USER.name,
+          role: 'admin',
+          pin: ADMIN_USER.pin,
+          primeiro_acesso: false,
+          login: ADMIN_USER.login,
+          funcao: ADMIN_USER.funcao,
+          active: true
+        },
+        ...leaderRows,
+        ...techRows
+      ]);
+
+      if (res.missingTable) {
+        setMissingCloudTables(true);
+        showToast('⚠️ As tabelas *_regional_spi ainda não foram criadas no Supabase.');
+        return;
+      }
+
+      if (allTechnicians.length > 0 && Object.keys(schedules).length > 0) {
+        await saveSchedulesToCloud(schedules, period.regime || '6x1', allTechnicians, []);
+      }
+
+      await fetchData();
+      setMissingCloudTables(false);
+      setIsCloudSetupModalOpen(false);
+      showToast(`✅ Nuvem Regional SPI sincronizada (${leaderRows.length} líderes, ${techRows.length} colaboradores)!`);
+    } catch (err) {
+      console.error('Erro ao sincronizar nuvem:', err);
+      showToast('⚠️ Falha ao verificar tabelas no Supabase.');
+    } finally {
+      setIsResyncingCloud(false);
+    }
+  }, [allTechnicians, schedules, period.regime, saveSchedulesToCloud, fetchData, showToast]);
+
   // Update Technicians (supports single-leader, coordinator consolidated, and ADM scopes)
   const handleUpdateTechnicians = useCallback(
     (updatedVisible: Technician[]) => {
       const updatedIdSet = new Set(updatedVisible.map(t => t.id));
       const removedIds = Array.from(visibleTechIds).filter(id => !updatedIdSet.has(id));
+
+      const syncUpsertedTechs = (techList: Technician[]) => {
+        const currentUserMap = new Map<string, AppUser>(usersRef.current.map(u => [u.id, u]));
+        const rows: RegionalUserUpsertRow[] = techList
+          .filter(t => !isLeadershipFuncao(t.funcao))
+          .map(t => {
+            const existingUser = currentUserMap.get(t.id);
+            return {
+              id: t.id,
+              nome: t.name,
+              role: 'tecnico',
+              pin: existingUser?.pin || '1234',
+              primeiro_acesso: existingUser?.primeiro_acesso ?? existingUser?.isFirstLogin ?? true,
+              login: t.login || null,
+              matricula: t.matricula || null,
+              funcao: t.funcao || 'Técnico remoto',
+              ddd: t.ddd || 13,
+              telefone: t.phone || null,
+              leader_id: t.leaderId || null,
+              active: t.active !== false,
+              shift_hours: t.shiftHours || null
+            };
+          });
+        if (rows.length > 0) {
+          upsertRegionalUsers(rows).then(res => {
+            if (res.missingTable) setMissingCloudTables(true);
+            else if (!res.ok) console.warn('Erro ao sincronizar colaboradores no Supabase:', res.error);
+          });
+        }
+      };
 
       const cleanupRemovedData = (idsToRemove: string[]) => {
         if (idsToRemove.length === 0) return;
@@ -3008,6 +3287,7 @@ export default function App() {
           ),
           ...stamped
         ]);
+        syncUpsertedTechs(stamped);
         cleanupRemovedData(removedIds);
         if (removedIds.length > 0) {
           showToast('Integrante removido da equipe com sucesso.');
@@ -3033,6 +3313,7 @@ export default function App() {
             a.name.localeCompare(b.name, 'pt-BR')
           )
         );
+        syncUpsertedTechs(stamped);
         cleanupRemovedData(removedIds);
         if (removedIds.length > 0) {
           showToast('Integrante removido da equipe com sucesso.');
@@ -3057,6 +3338,7 @@ export default function App() {
           users={users}
           onLogin={handleLogin}
           onUpdateUserPin={handleUpdateUserPin}
+          cloudTablesMissing={missingCloudTables}
         />
       </div>
     );
@@ -3188,6 +3470,59 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6">
+        {/* Missing Supabase Isolated Tables Alert for Managers */}
+        {hasManagerAccess && missingCloudTables && (
+          <div
+            className={`mb-5 p-4 rounded-2xl border flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-sm ${
+              darkMode
+                ? 'bg-red-950/40 border-red-800/80 text-red-100'
+                : 'bg-red-50 border-red-300 text-red-950'
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#E1261C] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="text-xs">
+                <h4 className="font-extrabold text-sm flex items-center gap-2 flex-wrap">
+                  <span>Banco de Nuvem Isolado (*_regional_spi) Pendente no Supabase</span>
+                </h4>
+                <p className={`mt-0.5 leading-relaxed ${darkMode ? 'text-red-200/90' : 'text-red-900'}`}>
+                  As tabelas isoladas (<code className="font-mono font-bold">usuarios_regional_spi</code>,{' '}
+                  <code className="font-mono font-bold">escalas_regional_spi</code>,{' '}
+                  <code className="font-mono font-bold">solicitacoes_folga_regional_spi</code> e{' '}
+                  <code className="font-mono font-bold">banco_horas_regional_spi</code>) ainda não foram criadas no
+                  Supabase. Enquanto não forem criadas, os colaboradores ficam salvos só neste navegador e não conseguem
+                  acessar de outros celulares.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
+              <button
+                type="button"
+                onClick={() => setIsCloudSetupModalOpen(true)}
+                className="px-3.5 py-2 bg-[#E1261C] hover:bg-[#B81D15] text-white font-bold rounded-xl text-xs flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+              >
+                <Database className="w-3.5 h-3.5" />
+                <span>Ver / Copiar SQL</span>
+              </button>
+              <button
+                type="button"
+                disabled={isResyncingCloud}
+                onClick={handleResyncAllToCloud}
+                className={`px-3 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  darkMode
+                    ? 'border-red-700 hover:bg-red-900/40 text-red-200'
+                    : 'border-red-300 bg-white hover:bg-red-100 text-red-900'
+                }`}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isResyncingCloud ? 'animate-spin' : ''}`} />
+                <span>{isResyncingCloud ? 'Sincronizando...' : 'Sincronizar Agora'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Coordinator -> Supervisor Drill-Down or Consolidated Banner */}
         {isCoordinator && (activeSupervisorForBanner || isConsolidatedCoordScope) && (
           <div
@@ -3631,6 +3966,72 @@ export default function App() {
           showToast('✅ Banco de Horas atualizado com sucesso!');
         }}
       />
+
+      {isCloudSetupModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-[#1E1E1E] rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden border border-[#E5E7EB] dark:border-[#2E2E2E]">
+            <div className="px-5 py-4 bg-[#E1261C] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Database className="w-5 h-5" />
+                <h3 className="font-bold text-sm sm:text-base">
+                  Ativar Tabelas Isoladas Regional SPI no Supabase
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCloudSetupModalOpen(false)}
+                className="p-1 rounded-lg hover:bg-white/15 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-xs text-[#1F2937] dark:text-neutral-200">
+              <p className="leading-relaxed">
+                Para manter os dados 100% separados do projeto <strong>Escala-Tecnico-Remoto-SPI</strong> e liberar o
+                acesso dos colaboradores em qualquer celular:
+              </p>
+              <ol className="list-decimal pl-5 space-y-1">
+                <li>
+                  Acesse o <strong>SQL Editor</strong> do seu projeto Supabase, cole o SQL abaixo e clique em{' '}
+                  <strong>Run</strong>.
+                </li>
+                <li>
+                  Depois volte aqui e clique em <strong>Sincronizar Agora</strong> para enviar imediatamente sua equipe e
+                  escala para a nuvem.
+                </li>
+              </ol>
+              <div className="relative">
+                <pre className="p-3 rounded-xl bg-[#111827] text-emerald-300 font-mono text-[11px] max-h-64 overflow-y-auto whitespace-pre-wrap border border-slate-700">
+                  {REGIONAL_SPI_SETUP_SQL}
+                </pre>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(REGIONAL_SPI_SETUP_SQL);
+                    setSqlCopied(true);
+                    setTimeout(() => setSqlCopied(false), 3000);
+                  }}
+                  className="px-4 py-2 bg-[#1F2937] hover:bg-black dark:bg-[#262626] text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>{sqlCopied ? 'SQL Copiado!' : 'Copiar SQL'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isResyncingCloud}
+                  onClick={handleResyncAllToCloud}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isResyncingCloud ? 'animate-spin' : ''}`} />
+                  <span>{isResyncingCloud ? 'Sincronizando...' : 'Já executei — Sincronizar Agora'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
