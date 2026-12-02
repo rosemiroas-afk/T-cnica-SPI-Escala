@@ -271,7 +271,7 @@ export function enforceMax6ConsecutiveTB(
  * 1) Garante zero folgas geradas na Segunda (1) ou Sexta (5).
  * 2) Garante no máximo 2 folgas por semana (Segunda a Domingo).
  */
-function enforceStrictWeeklyOffRules(
+export function enforceStrictWeeklyOffRules(
   result: Record<string, TechnicianSchedule>,
   dates: string[],
   activeTechs: Technician[]
@@ -282,16 +282,36 @@ function enforceStrictWeeklyOffRules(
     const techSched = result[tech.id];
     if (!techSched) continue;
 
-    // 1) Nunca manter folga gerada na Segunda (1) ou Sexta (5)
+    // 1) Nunca manter folga gerada na Segunda (1) ou Sexta (5),
+    //    nunca manter FD fora de Sábado/Domingo, e nunca manter FG fora de Terça/Quarta/Quinta.
     for (const d of sortedDates) {
       const day = techSched.days[d];
       if (!day || !isOffShift(day.shift) || isPreservedAbsence(day)) continue;
       const dow = parseDateKey(d).getDay();
+
       if (dow === 1 || dow === 5) {
         techSched.days[d] = {
           date: d,
           shift: 'TB',
           notes: 'Dia de Trabalho (Proibida folga Segunda/Sexta)'
+        };
+        continue;
+      }
+
+      if (day.shift === 'FD' && dow !== 0 && dow !== 6) {
+        techSched.days[d] = {
+          date: d,
+          shift: 'TB',
+          notes: 'Dia de Trabalho (FD exclusivo Sáb/Dom)'
+        };
+        continue;
+      }
+
+      if (day.shift === 'FG' && (dow === 0 || dow === 6)) {
+        techSched.days[d] = {
+          date: d,
+          shift: 'FC',
+          notes: `Folga Compensatória (${dow === 0 ? 'Domingo' : 'Sábado'})`
         };
       }
     }
@@ -334,7 +354,7 @@ function enforceStrictWeeklyOffRules(
       }
 
       // Se ainda houver > 2 folgas na semana (ex.: pedido aprovado caiu na mesma semana de um FD),
-      // converte apenas o Sábado do FD em TB e mantém Domingo como FG para respeitar o limite <= 2 folgas/semana.
+      // converte o Sábado do FD em TB e mantém Domingo como FC para respeitar o limite <= 2 folgas/semana.
       if (toRemove > 0) {
         const satFd = offDays.find(wd => {
           const day = techSched.days[wd];
@@ -350,8 +370,8 @@ function enforceStrictWeeklyOffRules(
           if (sunFd) {
             techSched.days[sunFd] = {
               date: sunFd,
-              shift: 'FG',
-              notes: 'Folga Geral (Domingo)'
+              shift: 'FC',
+              notes: 'Folga Compensatória (Domingo)'
             };
           }
         }
@@ -362,9 +382,10 @@ function enforceStrictWeeklyOffRules(
 
 /**
  * Generate schedule supporting:
- * - 5x2: Ciclo de 3 semanas (FD Sáb+Dom, Ter+Qui FG, Qua+Dom FG) com <= 2 folgas/semana,
- *   ZERO folgas Segunda/Sexta, Sábado/Domingo 60/40 ou 70/30 e <= 5 dias seguidos trabalhados.
- * - 6x1: Divisão Sábado/Domingo 60/40 ou 70/30, FC apenas Ter–Qui, <= 2 folgas/semana, <= 5 dias seguidos.
+ * - 5x2: FDs 100% equilibrados entre toda a equipe (exclusivo Sáb+Dom), FG exclusivo Ter–Qui,
+ *   FC no Domingo preparatório, ZERO folgas Segunda/Sexta, <= 2 folgas/semana e <= 5 dias seguidos.
+ * - 6x1: Divisão Sábado/Domingo 60/40 ou 70/30, FDs equilibrados Sáb+Dom, FC no FDS isolado,
+ *   FG exclusivo Ter–Qui para quebra de sequência, <= 2 folgas/semana e <= 5 dias seguidos.
  */
 export function generateSchedule(
   technicians: Technician[],
@@ -406,25 +427,21 @@ export function generateSchedule(
 
   if (is5x2) {
     // =========================================================================
-    // REGIME 5x2 SPI (Ciclo 3 Semanas A -> B -> C):
+    // REGIME 5x2 SPI:
     // - Semana A (role 0): Seg..Sex TB | Sáb + Dom = FD (2 folgas)
     // - Semana B (role 1): Ter + Qui = FG | Seg, Qua, Sex, Sáb, Dom = TB (2 folgas)
-    // - Semana C (role 2): Qua + Dom = FG | Seg, Ter, Qui, Sex, Sáb = TB (2 folgas)
+    // - Semana C (role 2): Qua = FG | Dom = FC | Seg, Ter, Qui, Sex, Sáb = TB (2 folgas)
     // Garantias matemáticas absolutas:
-    //   1) NUNCA > 2 folgas na semana Segunda a Domingo (exatamente 2 por semana)
-    //   2) NUNCA folga na Segunda ou na Sexta
-    //   3) Folgas úteis exclusivamente de Terça a Quinta + FD aos finais de semana
-    //   4) Máximo <= 5 dias seguidos trabalhados em todas as transições (C -> A -> B -> C)
-    //   5) ~60–70% atuando no Sábado e ~30–40% atuando no Domingo
+    //   1) FDs 100% EQUILIBRADOS entre todos os colaboradores (ex.: todos com exatamente N FDs)
+    //   2) FD exclusivamente Sábado + Domingo; FG exclusivamente Terça, Quarta ou Quinta
+    //   3) ZERO folgas na Segunda ou na Sexta
+    //   4) Máximo <= 2 folgas na semana Segunda a Domingo (exatamente 2 por semana)
+    //   5) Máximo <= 5 dias seguidos trabalhados (toda semana anterior a FD usa Semana C)
+    //   6) ~60–70% atuando no Sábado e ~30–40% atuando no Domingo
     // =========================================================================
     const orderedTechs = options.balanceDDDCoverage
       ? [...activeTechs].sort((a, b) => (Number(a.ddd) - Number(b.ddd)) || a.name.localeCompare(b.name, 'pt-BR'))
       : [...activeTechs].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-
-    const groupByTechId = new Map<string, 0 | 1 | 2>();
-    orderedTechs.forEach((tech, idx) => {
-      groupByTechId.set(tech.id, (idx % 3) as 0 | 1 | 2);
-    });
 
     // Agrupa datas por semana Segunda..Domingo contínua
     const datesByWeek = new Map<number, string[]>();
@@ -435,38 +452,70 @@ export function generateSchedule(
     }
 
     const sortedWeekIndices = Array.from(datesByWeek.keys()).sort((a, b) => a - b);
-    const roleByTechAndWeek = new Map<string, 0 | 1 | 2>();
 
-    // Role base: A(0) -> B(1) -> C(2) -> A(0) garantindo sempre C antes de A
-    for (const wkIdx of sortedWeekIndices) {
-      for (const tech of orderedTechs) {
-        const group = groupByTechId.get(tech.id)!;
-        const role = (((group - wkIdx) % 3) + 3) % 3 as 0 | 1 | 2;
-        // Verificação: se wkIdx vai de role X para role Y, com (group - wkIdx) % 3:
-        // group 0: wk0=0(A), wk1=2(C)? Não! Queremos A(0) -> B(1) -> C(2) -> A(0)
-        // Com (group + wkIdx) % 3: wk0=0(A), wk1=1(B), wk2=2(C), wk3=0(A)!!
-        void role;
-        const cycleRole = ((group + wkIdx) % 3 + 3) % 3 as 0 | 1 | 2;
-        roleByTechAndWeek.set(`${tech.id}__${wkIdx}`, cycleRole);
-      }
+    // Somente semanas com Sábado E Domingo dentro do período podem receber FD
+    const fullWeekendWeekIndices = sortedWeekIndices.filter(wkIdx => {
+      const wDates = datesByWeek.get(wkIdx)!;
+      const hasSat = wDates.some(d => parseDateKey(d).getDay() === 6);
+      const hasSun = wDates.some(d => parseDateKey(d).getDay() === 0);
+      return hasSat && hasSun;
+    });
 
-      // Ajuste fino opcional para 70/30 vs 60/40:
-      // Nunca altera quem é role 0 (FD) e nunca transforma em B quem na semana seguinte é A (FD),
-      // ajustando apenas entre B (Sat+Sun TB) e C (Wed+Sun FG) de forma segura.
-      const totalN = orderedTechs.length;
-      if (totalN >= 4 && options.weekendSplitRatio === '70_30') {
-        const desiredSunWork = Math.max(1, Math.round(totalN * 0.30));
-        const currentRole1Techs = orderedTechs.filter(
-          t => roleByTechAndWeek.get(`${t.id}__${wkIdx}`) === 1
-        );
-        let excessSunWorkers = currentRole1Techs.length - desiredSunWork;
-        for (const t of currentRole1Techs) {
-          if (excessSunWorkers <= 0) break;
-          // Trocar B(1) -> C(2) mantém <= 5 dias na semana atual e na seguinte
-          roleByTechAndWeek.set(`${t.id}__${wkIdx}`, 2);
-          excessSunWorkers--;
+    const W = fullWeekendWeekIndices.length;
+    const totalN = orderedTechs.length;
+    const targetFDPerTech = W === 0
+      ? 0
+      : options.weekendSplitRatio === '70_30'
+      ? Math.max(1, Math.min(W, Math.round(W * 0.30)))
+      : Math.max(1, Math.min(W, Math.round(W / 3)));
+
+    // Distribui EXATAMENTE `targetFDPerTech` FDs para CADA colaborador, espaçados de forma uniforme
+    const fdWeekSetByTechId = new Map<string, Set<number>>();
+    orderedTechs.forEach((tech, idx) => {
+      const fdSet = new Set<number>();
+      if (targetFDPerTech > 0 && W > 0) {
+        for (let k = 0; k < targetFDPerTech; k++) {
+          const pos = (Math.floor((k * W) / targetFDPerTech) + (idx % W)) % W;
+          fdSet.add(fullWeekendWeekIndices[pos]);
         }
       }
+      fdWeekSetByTechId.set(tech.id, fdSet);
+    });
+
+    const roleByTechAndWeek = new Map<string, 0 | 1 | 2>();
+    const desiredSunWork = totalN <= 1
+      ? totalN
+      : Math.max(1, Math.min(totalN - 1, Math.round(totalN * (1 - satWorkRatio))));
+
+    for (let wPos = 0; wPos < sortedWeekIndices.length; wPos++) {
+      const wkIdx = sortedWeekIndices[wPos];
+      const freeTechs: { tech: Technician; idx: number }[] = [];
+
+      orderedTechs.forEach((tech, idx) => {
+        const fdSet = fdWeekSetByTechId.get(tech.id)!;
+        if (fdSet.has(wkIdx)) {
+          // Semana A: Sábado + Domingo = FD
+          roleByTechAndWeek.set(`${tech.id}__${wkIdx}`, 0);
+        } else if (fdSet.has(wkIdx + 1)) {
+          // Semana imediatamente anterior a um FD: OBRIGATÓRIO Semana C (Domingo FC) para manter <= 5 dias
+          roleByTechAndWeek.set(`${tech.id}__${wkIdx}`, 2);
+        } else {
+          freeTechs.push({ tech, idx });
+        }
+      });
+
+      // Entre os colaboradores livres nesta semana, escolhe `desiredSunWork` para Semana B (trabalha Sáb+Dom)
+      // e os demais ficam em Semana C (trabalha Sáb, folga Dom FC), rotacionando de forma justa.
+      const rotatedFree = [...freeTechs].sort((a, b) => {
+        const orderA = ((a.idx - wPos) % totalN + totalN) % totalN;
+        const orderB = ((b.idx - wPos) % totalN + totalN) % totalN;
+        return orderA - orderB;
+      });
+
+      rotatedFree.forEach((entry, rank) => {
+        const role: 1 | 2 = rank < desiredSunWork ? 1 : 2;
+        roleByTechAndWeek.set(`${entry.tech.id}__${wkIdx}`, role);
+      });
     }
 
     for (const wkIdx of sortedWeekIndices) {
@@ -475,14 +524,14 @@ export function generateSchedule(
       for (const d of weekDates) {
         const dow = parseDateKey(d).getDay(); // 0=Dom, 1=Seg, 2=Ter, 3=Qua, 4=Qui, 5=Sex, 6=Sáb
 
-        for (const tech of orderedTechs) {
+        for (let idx = 0; idx < orderedTechs.length; idx++) {
+          const tech = orderedTechs[idx];
           const techSched = result[tech.id];
           if (!techSched || !techSched.days[d]) continue;
           if (isPreservedAbsence(techSched.days[d])) continue;
 
-          const role = roleByTechAndWeek.get(`${tech.id}__${wkIdx}`) ?? 0;
-          const group = groupByTechId.get(tech.id)!;
-          const groupLabel = `Colaborador ${group + 1}/3`;
+          const role = roleByTechAndWeek.get(`${tech.id}__${wkIdx}`) ?? 1;
+          const groupLabel = `Equipe ${(idx % 3) + 1}/3`;
 
           let shift: ShiftType = 'TB';
           let note = `Dia de Trabalho (${groupLabel})`;
@@ -494,16 +543,19 @@ export function generateSchedule(
               note = `Folga Duplada FDS (${groupLabel})`;
             }
           } else if (role === 1) {
-            // Semana B: Terça e Quinta FG (NUNCA Segunda ou Sexta)
+            // Semana B: Terça e Quinta FG (FG exclusivo Ter–Qui)
             if (dow === 2 || dow === 4) {
               shift = 'FG';
               note = `Folga Geral Ter/Qui (${groupLabel})`;
             }
           } else {
-            // Semana C: Quarta e Domingo FG (NUNCA Segunda ou Sexta, prepara retorno para FD)
-            if (dow === 3 || dow === 0) {
+            // Semana C: Quarta FG (Ter–Qui) e Domingo FC (Compensatória FDS antes de FD)
+            if (dow === 3) {
               shift = 'FG';
-              note = dow === 0 ? `Folga Geral Domingo (${groupLabel})` : `Folga Geral Quarta (${groupLabel})`;
+              note = `Folga Geral Quarta (${groupLabel})`;
+            } else if (dow === 0) {
+              shift = 'FC';
+              note = `Folga Compensatória Domingo (${groupLabel})`;
             }
           }
 
@@ -519,7 +571,8 @@ export function generateSchedule(
     // ==========================================
     // REGIME 6x1 LOGIC:
     // - Divisão Sábado/Domingo 60%/40% ou 70%/30%
-    // - Folgas compensatórias exclusivamente Terça a Quinta
+    // - FDs equilibrados entre todos (exclusivo Sáb+Dom)
+    // - Folgas isoladas de FDS usam FC; FG exclusivo Terça a Quinta
     // - Máximo <= 2 folgas na semana (Seg-Dom) e <= 5 dias seguidos
     // ==========================================
     const ordered6x1 = options.balanceDDDCoverage
@@ -528,7 +581,7 @@ export function generateSchedule(
 
     const n = ordered6x1.length;
 
-    // 1) Pré-define quais técnicos terão FD em qual fim de semana (para preservar a proporção 60/40 ou 70/30 nos demais)
+    // 1) Pré-define FDs equilibrados (mesma quantidade para TODOS os colaboradores)
     const fdWeekendByTech = new Map<string, Set<number>>();
     if (options.ensureDoubleWeekend && weekends.length > 0) {
       const targetFds = Math.min(options.targetDoubleWeekendsPerTech || 1, weekends.length);
@@ -536,7 +589,7 @@ export function generateSchedule(
         const tech = ordered6x1[idx];
         const set = new Set<number>();
         for (let k = 0; k < targetFds; k++) {
-          const wkIdx = (idx + k * Math.max(1, Math.floor(weekends.length / targetFds))) % weekends.length;
+          const wkIdx = (Math.floor((k * weekends.length) / targetFds) + (idx % weekends.length)) % weekends.length;
           set.add(wkIdx);
         }
         fdWeekendByTech.set(tech.id, set);
@@ -546,7 +599,6 @@ export function generateSchedule(
     for (let wkIdx = 0; wkIdx < weekends.length; wkIdx++) {
       const wk = weekends[wkIdx];
 
-      // Aplica FD primeiro aos técnicos sorteados para este fim de semana
       const remainingTechs: Technician[] = [];
       for (const tech of ordered6x1) {
         const techSched = result[tech.id];
@@ -574,25 +626,28 @@ export function generateSchedule(
         if (!isPreservedAbsence(techSched.days[wk.saturday])) {
           techSched.days[wk.saturday] = isSatWork
             ? { date: wk.saturday, shift: 'TB' }
-            : { date: wk.saturday, shift: 'FG', notes: 'Folga Regular (Sábado)' };
+            : { date: wk.saturday, shift: 'FC', notes: 'Folga Compensatória (Sábado)' };
         }
         if (!isPreservedAbsence(techSched.days[wk.sunday])) {
           techSched.days[wk.sunday] = isSatWork
-            ? { date: wk.sunday, shift: 'FG', notes: 'Folga Regular (Domingo)' }
+            ? { date: wk.sunday, shift: 'FC', notes: 'Folga Compensatória (Domingo)' }
             : { date: wk.sunday, shift: 'TB' };
         }
         continue;
       }
 
-      // Divide os técnicos restantes respeitando 60/40 ou 70/30 e garantindo folga no Domingo antes de um FD
-      const sunWorkCount = Math.max(1, Math.min(rem - 1, Math.round(rem * (1 - satWorkRatio))));
-      const candidatesForSunWork = remainingTechs
+      const eligibleSunWorkers = remainingTechs.filter(t => !fdWeekendByTech.get(t.id)?.has(wkIdx + 1));
+      const desiredSunWork = Math.round(rem * (1 - satWorkRatio));
+      const sunWorkCount = eligibleSunWorkers.length === 0
+        ? 0
+        : Math.max(1, Math.min(eligibleSunWorkers.length, Math.min(rem - 1, desiredSunWork)));
+
+      const candidatesForSunWork = eligibleSunWorkers
         .map((t, i) => ({
           tech: t,
-          nextHasFd: fdWeekendByTech.get(t.id)?.has(wkIdx + 1) ? 1 : 0,
-          rotOrder: (i - (Math.floor(wkIdx / 2) * sunWorkCount) % rem + rem) % rem
+          rotOrder: (i - (Math.floor(wkIdx / 2) * Math.max(1, sunWorkCount)) % eligibleSunWorkers.length + eligibleSunWorkers.length) % eligibleSunWorkers.length
         }))
-        .sort((a, b) => (a.nextHasFd - b.nextHasFd) || (a.rotOrder - b.rotOrder));
+        .sort((a, b) => a.rotOrder - b.rotOrder);
 
       const sunWorkers = new Set<string>(
         candidatesForSunWork.slice(0, sunWorkCount).map(x => x.tech.id)
@@ -604,7 +659,7 @@ export function generateSchedule(
 
         if (worksSunday) {
           if (!isPreservedAbsence(techSched.days[wk.saturday])) {
-            techSched.days[wk.saturday] = { date: wk.saturday, shift: 'FG', notes: 'Folga Regular (Sábado)' };
+            techSched.days[wk.saturday] = { date: wk.saturday, shift: 'FC', notes: 'Folga Compensatória (Sábado)' };
           }
           if (!isPreservedAbsence(techSched.days[wk.sunday])) {
             techSched.days[wk.sunday] = { date: wk.sunday, shift: 'TB' };
@@ -614,7 +669,7 @@ export function generateSchedule(
             techSched.days[wk.saturday] = { date: wk.saturday, shift: 'TB' };
           }
           if (!isPreservedAbsence(techSched.days[wk.sunday])) {
-            techSched.days[wk.sunday] = { date: wk.sunday, shift: 'FG', notes: 'Folga Regular (Domingo)' };
+            techSched.days[wk.sunday] = { date: wk.sunday, shift: 'FC', notes: 'Folga Compensatória (Domingo)' };
           }
         }
       }
@@ -638,7 +693,8 @@ export function generateSchedule(
       const dObj = parseDateKey(reqDate);
       const dow = dObj.getDay();
 
-      const shiftType: ShiftType = (dow === 0 || dow === 6) ? 'FG' : 'FC';
+      // FG exclusivo Ter-Qui; no FDS usa FC
+      const shiftType: ShiftType = (dow === 0 || dow === 6) ? 'FC' : 'FG';
 
       techSched.days[reqDate] = {
         date: reqDate,
@@ -656,7 +712,7 @@ export function generateSchedule(
     enforceStrictWeeklyOffRules(result, sortedDates, activeTechs);
   } else {
     enforceStrictWeeklyOffRules(result, sortedDates, activeTechs);
-    enforceMax6ConsecutiveTB(result, sortedDates, activeTechs, maxConsecutive, 'FC');
+    enforceMax6ConsecutiveTB(result, sortedDates, activeTechs, maxConsecutive, 'FG');
     enforceStrictWeeklyOffRules(result, sortedDates, activeTechs);
   }
 
@@ -666,7 +722,7 @@ export function generateSchedule(
 /**
  * REGRAS DE COBERTURA DA ESCALA 5x2:
  * - Preserva integralmente FD, <= 2 folgas por semana (Seg-Dom), ZERO folgas Segunda/Sexta,
- *   e <= 5 dias seguidos trabalhados.
+ *   FG exclusivo Ter–Qui e <= 5 dias seguidos trabalhados.
  */
 export function enforce5x2CoverageRules(
   result: Record<string, TechnicianSchedule>,

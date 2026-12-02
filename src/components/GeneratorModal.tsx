@@ -359,7 +359,7 @@ export const GeneratorModal: React.FC<GeneratorModalProps> = ({
                           </div>
                           <div className="bg-white/5 p-2 rounded-lg border border-white/10">
                             <strong className="text-amber-300 block font-bold">Semana C ({midweekPct})</strong>
-                            <span className="text-neutral-300 leading-snug">Folga na <strong>Quarta e Domingo</strong> (FG)</span>
+                            <span className="text-neutral-300 leading-snug">Folga <strong>FG na Quarta</strong> e <strong>FC no Domingo</strong></span>
                           </div>
                         </div>
                       </div>
@@ -367,10 +367,10 @@ export const GeneratorModal: React.FC<GeneratorModalProps> = ({
                       {/* GARANTIA */}
                       <div className="space-y-1.5 pt-1 border-t border-white/10">
                         <div className="text-[11px] font-bold text-sky-300 flex items-center gap-1.5">
-                          <span>🔄 INVERSÃO AUTOMÁTICA (A → B → C → A)</span>
+                          <span>🔄 INVERSÃO EQUILIBRADA (FD IGUAL PARA TODOS)</span>
                         </div>
                         <p className="text-[10px] text-neutral-300 leading-snug">
-                          Cada terço da equipe avança de semana em semana, garantindo 1–2 FDs por mês, folgas úteis apenas entre Terça e Quinta e no máximo 5 dias seguidos trabalhados.
+                          Todos recebem exatamente a mesma quantidade de FDs (apenas Sábado+Domingo), FG apenas de Terça a Quinta, zero folgas na Segunda/Sexta e máximo de 5 dias seguidos trabalhados.
                         </p>
                       </div>
                     </div>

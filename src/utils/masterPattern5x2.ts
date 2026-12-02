@@ -26,20 +26,20 @@ export interface MasterGroupPattern {
 // Padrões Semanais Oficiais 5x2 (Segunda = 0 ... Domingo = 6)
 // - fds (Semana A): Folga Sábado e Domingo (FD)
 // - terQui (Semana B): Folga Terça e Quinta (FG)
-// - quaDom (Semana C): Folga Quarta e Domingo (FG) — NUNCA Segunda ou Sexta
+// - quaDom (Semana C): Folga Quarta (FG) e Domingo (FC) — FG apenas Ter/Qua/Qui, nunca Seg/Sex
 const CYCLE_WEEKS: Record<'fds' | 'terQui' | 'quaDom', ShiftType[]> = {
   fds: ['TB', 'TB', 'TB', 'TB', 'TB', 'FD', 'FD'],
   terQui: ['TB', 'FG', 'TB', 'FG', 'TB', 'TB', 'TB'],
-  quaDom: ['TB', 'TB', 'FG', 'TB', 'TB', 'TB', 'FG']
+  quaDom: ['TB', 'TB', 'FG', 'TB', 'TB', 'TB', 'FC']
 };
 
 /**
- * Retorna o turno (TB, FD, FG) para um dia específico e para a fração do colaborador (1/3, 2/3, 3/3).
+ * Retorna o turno (TB, FD, FG, FC) para um dia específico e para a fração do colaborador (1/3, 2/3, 3/3).
  * Ciclo Contínuo de 3 Semanas (A -> B -> C -> A) ancorado na Segunda-feira 2026-11-30:
  * - Semana A (fds): Seg–Sex TB | Sáb + Dom FD
  * - Semana B (terQui): Ter + Qui FG | demais TB
- * - Semana C (quaDom): Qua + Dom FG | demais TB
- * Garante: máx 2 folgas/semana (Seg–Dom), ZERO folgas Segunda/Sexta e <= 5 dias seguidos.
+ * - Semana C (quaDom): Qua FG + Dom FC | demais TB
+ * Garante: máx 2 folgas/semana (Seg–Dom), ZERO folgas Segunda/Sexta, FG apenas Ter–Qui e <= 5 dias seguidos.
  */
 export function getShiftFromMasterPattern(
   dateStr: string,

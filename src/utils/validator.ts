@@ -129,7 +129,7 @@ export function validateSchedule(
         const satShift = techSched.days[wk.saturday]?.shift;
         const sunShift = techSched.days[wk.sunday]?.shift;
 
-        if ((satShift === 'FG' || satShift === 'F') && (sunShift === 'TB' || sunShift === 'T')) {
+        if ((satShift === 'FG' || satShift === 'FC' || satShift === 'F') && (sunShift === 'TB' || sunShift === 'T')) {
           inversionsCount++;
         }
 

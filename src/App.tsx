@@ -12,7 +12,7 @@ import {
   DDDNumber
 } from './types';
 import { generateDateRange, MONTHS_PT, isSaturday, isSunday, parseDateKey, formatDateKey, getCurrentAndNextMonthWindow } from './utils/dateUtils';
-import { generateSchedule, enforce5x2CoverageRules, enforceMax6ConsecutiveTB } from './utils/scheduler';
+import { generateSchedule, enforce5x2CoverageRules, enforceMax6ConsecutiveTB, enforceStrictWeeklyOffRules } from './utils/scheduler';
 import { validateSchedule, checkCltConsecutiveWorkViolation, isOffShift, isWorkingShift } from './utils/validator';
 import { exportScheduleToExcel } from './utils/exportUtils';
 import { parseScheduleFile, normalizeName } from './utils/csvScheduleParser';
@@ -3093,7 +3093,7 @@ export default function App() {
       const currentMonthDates = generateDateRange(periodConfig.startYear, periodConfig.startMonth, 1);
       let targetDates = [...currentMonthDates];
 
-      if (options.regime === '5x2' && options.generateNextMonthPreview) {
+      if (options.regime === '6x1' || options.generateNextMonthPreview !== false) {
         const nextMonth = (periodConfig.startMonth + 1) % 12;
         const nextYear = periodConfig.startMonth === 11 ? periodConfig.startYear + 1 : periodConfig.startYear;
         const nextDates = generateDateRange(nextYear, nextMonth, 1);
@@ -3135,13 +3135,17 @@ export default function App() {
       }
 
       const activeVisibleTechs = visibleTechnicians.filter(t => t.active !== false);
+      const fullWindowDates = Array.from(new Set([...dates, ...targetDates])).sort();
+
       if (currentRegime === '5x2') {
-        enforce5x2CoverageRules(mergedTeam, targetDates, activeVisibleTechs, options.weekendSplitRatio, 5);
+        enforce5x2CoverageRules(mergedTeam, fullWindowDates, activeVisibleTechs, options.weekendSplitRatio, 5);
+      } else {
+        enforceStrictWeeklyOffRules(mergedTeam, fullWindowDates, activeVisibleTechs);
       }
 
-      // Trava horizontal contínua em toda a janela (máximo <= 5 dias trabalhados seguidos)
-      const fullWindowDates = Array.from(new Set([...dates, ...targetDates])).sort();
-      enforceMax6ConsecutiveTB(mergedTeam, fullWindowDates, activeVisibleTechs, 5, currentRegime === '5x2' ? 'FG' : 'FC');
+      // Trava horizontal contínua em toda a janela (máximo <= 5 dias trabalhados seguidos, FG apenas Ter-Qui)
+      enforceMax6ConsecutiveTB(mergedTeam, fullWindowDates, activeVisibleTechs, 5, 'FG');
+      enforceStrictWeeklyOffRules(mergedTeam, fullWindowDates, activeVisibleTechs);
 
       for (const tech of visibleTechnicians) {
         if (mergedTeam[tech.id]?.days) {
